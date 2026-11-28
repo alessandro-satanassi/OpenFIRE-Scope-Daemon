@@ -16,6 +16,9 @@ dongle to the scope of each player.
 This folder has ready-to-use code for the most common languages and engines. Pick yours, copy one or two files into
 your game, and read the README in that folder.
 
+The complete specification for sending video to the scopes, over UDP and TCP, is in
+[docs/GAME_INTEGRATION.md](../docs/GAME_INTEGRATION.md).
+
 | Folder | For | What is inside |
 | --- | --- | --- |
 | [`C`](C) | C, and every engine that can call C | `openfire_scope.h`, a single-file library (C99, no dependencies), and a complete small example |
@@ -58,7 +61,7 @@ the scope's job.
 - **Your own reticle.** The scope draws nothing over the image: draw the crosshair (or any reticle you like) in the
   middle of your image. The centre is pixel (119.5, 119.5).
 - **Round.** Only the circle inscribed in the square is visible. Keep the important things inside it; the corners are
-  never shown (and they cost no bandwidth).
+  never shown and cost no bandwidth to the scope, but always send the full 240 x 240 square.
 - **What the player expects.** Darken the image when the player is hit, show the zoom level, a range-finder or the
   ammunition around the edge of the circle: it is your image.
 
@@ -67,11 +70,13 @@ the scope's job.
 - **Size:** always 240 x 240 pixels, first row at the top. If your image is upside down in memory (OpenGL
   `glReadPixels`, Unity read-backs), every library has a `flip_y` option.
 - **Pixel layouts:** RGB888, RGB565 (little-endian) and BGRX8888 go to the daemon as they are; RGBA8888 is converted
-  to RGB888 by the library. Send what you already have in memory: RGB888 or BGRX give the best quality, RGB565 is for
+  to RGB888 by the C, C++, C#, Unity, Python, JavaScript and Lua libraries (the Godot and Unreal clients take only the
+  first three; their components already deliver one of them). Send what you already have in memory: RGB888 or BGRX give the best quality, RGB565 is for
   games that already render in 16 bits.
-- **Frame rate:** send one image per game frame, up to 60 per second. If your game runs faster, send every second
-  frame. The daemon always takes the newest image and sends to the scope 30 to 60 per second, depending on the
-  movement and on the radio link. A still scene costs nothing extra: just keep sending.
+- **Frame rate:** send on a timer that does not depend on the game's frame rate, at most 60 images per second (a game
+  below 60 fps simply sends every frame). The daemon always takes the newest image and aims at 30 to 60 per second to the scope, depending on the
+  movement and on the radio link. It never sends more new frames than the game provides, and a weak radio link can bring it
+  below 30. A still scene costs nothing extra: just keep sending.
 - **Rows with padding:** GPU read-backs often add bytes at the end of each row. Pass the `stride` (bytes from one row
   to the next) and the library skips them.
 
@@ -140,7 +145,8 @@ How to turn it on, in the daemon: **Settings > Screen capture**, then the menu o
 
 ## The protocol, for those who write their own library
 
-You do not need this if you use one of the libraries in this folder. Everything is little-endian, everything goes to
+You do not need this if you use one of the libraries in this folder. The same protocol, step by step, is in
+[docs/GAME_INTEGRATION.md](../docs/GAME_INTEGRATION.md). Everything is little-endian, everything goes to
 and from `127.0.0.1` only.
 
 ### Discovery

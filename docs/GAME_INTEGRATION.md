@@ -19,7 +19,7 @@ your game --127.0.0.1--> OpenFIRE Scope Daemon --USB--> dongle --radio--> scope 
 Your game only has to do three things:
 
 1. **Ask** which players have a scope (discovery, once a second).
-2. **Send** one 240 x 240 image per game frame to each of those players.
+2. **Send** a 240 x 240 image, up to 60 times a second, to each of those players.
 3. **Say "paused"** while the game is in a menu, so the scope keeps the last image.
 
 Everything is local (`127.0.0.1` only), little-endian, with no handshake and no acknowledgements. There is no library to link: a plain socket is enough.
@@ -102,7 +102,7 @@ In C, declare it as a struct under `#pragma pack(1)`; in Python it is `struct.pa
 | RGB565 | 1 | 2 | u16 little-endian: R bits 15-11, G 10-5, B 4-0 | 7,696 bytes | 115,216 bytes |
 | BGRX8888 | 2 | 4 | B, G, R, ignored | 15,376 bytes | 230,416 bytes |
 
-The sizes include the 16-byte header. RGB888 or BGRX8888 give the best quality; send whatever you already have in memory. Red and blue swapped on the scope means the format code is wrong.
+The sizes include the 16-byte header. RGB888 or BGRX8888 give the best quality. Of these three formats, send the one you already have in memory. RGBA8888 (Unity `RGBA32`, OpenGL `GL_RGBA`, Godot `FORMAT_RGBA8`) is **not** a protocol format: drop the alpha and send RGB888. The C, C++, C# (and Unity), Python, JavaScript and Lua libraries in [examples](../examples/README.md) accept RGBA8888 and do this for you. The Godot and Unreal clients take only the three protocol formats; their components already deliver one of them (Godot converts with `Image.convert(Image.FORMAT_RGB8)`, Unreal sends `FColor` as BGRX8888). Never mark RGBA as BGRX8888: the length is the same, so the daemon accepts it, but red and blue come out swapped.
 
 **Frame and session rules** (the same for UDP and TCP):
 
@@ -152,8 +152,8 @@ Each datagram must have **exactly** the length in the format table. A longer or 
 - **The view through the scope.** Use a second camera along the aim ray with a narrow field of view: 5 to 15 degrees gives about 4x to 10x zoom against a 60-degree game camera. A 2D game can crop a square around the aim point and scale it up.
 - **Upright.** Render as if the gun were held level. The scope rotates the image with the gun's roll by itself.
 - **Your own reticle.** The scope draws nothing over the image. Draw the crosshair at the centre, pixel (119.5, 119.5).
-- **Round.** Only the circle inscribed in the square is visible; the corners are never shown and cost no bandwidth.
-- **Frame rate.** Send one image per game frame, up to 60 per second. Above 60 fps, send every second frame. The daemon always takes the newest image and adapts the rate to the radio link.
+- **Round.** Only the circle inscribed in the square is visible. The corners are never shown and cost no bandwidth to the scope, but always send the full 240 x 240 square: a shorter message is dropped.
+- **Frame rate.** Send on a timer that does not depend on the game's frame rate: at most 60 images per second (no more than one every 16.7 ms), each time the newest rendered image. A game below 60 fps simply sends every frame. The daemon always takes the newest image and adapts the rate to the scope and the radio link.
 - **Only players with a scope.** Render and send nothing for the others.
 
 **What the scope shows**
@@ -172,7 +172,7 @@ Each datagram must have **exactly** the length in the format table. A longer or 
 | Nothing arrives | Sending to 47811 instead of the `PORT` from the reply; sending to the LAN address instead of `127.0.0.1`; the player byte does not match the port |
 | Every packet invalid | Wrong datagram length (padded rows, wrong format code); `strips` not 15; version not 1 |
 | No image for a moment after a quick restart | Same session with a smaller frame number: pick a new random session at every start |
-| Red and blue swapped | Format code does not match the pixel order in memory |
+| Red and blue swapped | Format code does not match the pixel order in memory, for example RGBA sent as BGRX8888 |
 | Image upside down | GPU read-back with the first row at the bottom: flip the rows |
 | NO SIGNAL during the pause menu | No pause packet, or sent less often than every 500 ms |
 | Discovery fails on Windows after the daemon restarts | `SIO_UDP_CONNRESET` was not turned off |
@@ -303,7 +303,7 @@ il gioco --127.0.0.1--> OpenFIRE Scope Daemon --USB--> dongle --radio--> mirino 
 Il gioco deve fare solo tre cose:
 
 1. **Chiedere** quali giocatori hanno un mirino (discovery, una volta al secondo).
-2. **Inviare** un'immagine 240 x 240 per ogni frame di gioco a ciascuno di quei giocatori.
+2. **Inviare** un'immagine 240 x 240, fino a 60 volte al secondo, a ciascuno di quei giocatori.
 3. **Dire "in pausa"** mentre il gioco è in un menu, così il mirino tiene l'ultima immagine.
 
 È tutto locale (solo `127.0.0.1`), little-endian, senza handshake e senza conferme. Non c'è nessuna libreria da collegare: basta un socket normale.
@@ -386,7 +386,7 @@ In C dichiarala come struct sotto `#pragma pack(1)`; in Python è `struct.pack("
 | RGB565 | 1 | 2 | u16 little-endian: R bit 15-11, G 10-5, B 4-0 | 7.696 byte | 115.216 byte |
 | BGRX8888 | 2 | 4 | B, G, R, ignorato | 15.376 byte | 230.416 byte |
 
-Le dimensioni comprendono l'intestazione di 16 byte. RGB888 o BGRX8888 danno la qualità migliore; invia quello che hai già in memoria. Rosso e blu scambiati sul mirino significano un codice di formato sbagliato.
+Le dimensioni comprendono l'intestazione di 16 byte. RGB888 o BGRX8888 danno la qualità migliore. Tra questi tre formati, invia quello che hai già in memoria. RGBA8888 (`RGBA32` di Unity, `GL_RGBA` di OpenGL, `FORMAT_RGBA8` di Godot) **non** è un formato del protocollo: togli l'alpha e invia RGB888. Le librerie C, C++, C# (e Unity), Python, JavaScript e Lua in [examples](../examples/README.md) accettano RGBA8888 e lo fanno da sole. I client di Godot e Unreal accettano solo i tre formati del protocollo; i loro componenti forniscono già uno di questi (Godot converte con `Image.convert(Image.FORMAT_RGB8)`, Unreal invia `FColor` come BGRX8888). Non marcare mai RGBA come BGRX8888: la lunghezza è la stessa, quindi il demone lo accetta, ma rosso e blu escono scambiati.
 
 **Regole su frame e sessione** (uguali per UDP e TCP):
 
@@ -436,8 +436,8 @@ Ogni datagramma deve avere **esattamente** la lunghezza della tabella dei format
 - **La vista nel mirino.** Usa una seconda telecamera lungo la linea di mira con un campo visivo stretto: da 5 a 15 gradi danno circa da 4x a 10x di zoom rispetto a una telecamera di gioco da 60 gradi. Un gioco 2D può ritagliare un quadrato intorno al punto di mira e ingrandirlo.
 - **Dritta.** Disegna come se la pistola fosse tenuta in piano. Il mirino ruota da solo l'immagine con il roll della pistola.
 - **Il tuo reticolo.** Il mirino non disegna niente sopra l'immagine. Disegna il reticolo al centro, pixel (119,5, 119,5).
-- **Rotonda.** Si vede solo il cerchio inscritto nel quadrato; gli angoli non si mostrano mai e non costano banda.
-- **Frame rate.** Invia un'immagine per frame di gioco, fino a 60 al secondo. Sopra i 60 fps, invia un frame sì e uno no. Il demone prende sempre l'immagine più recente e adatta la frequenza al collegamento radio.
+- **Rotonda.** Si vede solo il cerchio inscritto nel quadrato. Gli angoli non si mostrano mai e non costano banda verso il mirino, ma invia sempre l'intero quadrato 240 x 240: un messaggio più corto si scarta.
+- **Frame rate.** Invia con un timer indipendente dal frame rate del gioco: al massimo 60 immagini al secondo (non più di una ogni 16,7 ms), ogni volta l'ultima immagine disegnata. Un gioco sotto i 60 fps invia semplicemente ogni frame. Il demone prende sempre l'immagine più recente e adatta la frequenza al mirino e al collegamento radio.
 - **Solo i giocatori con un mirino.** Per gli altri non disegnare e non inviare niente.
 
 **Cosa mostra il mirino**
@@ -456,7 +456,7 @@ Ogni datagramma deve avere **esattamente** la lunghezza della tabella dei format
 | Non arriva niente | Invio a 47811 invece che alla `PORT` della risposta; invio all'indirizzo di rete invece che a `127.0.0.1`; il byte del giocatore non corrisponde alla porta |
 | Tutti i pacchetti non validi | Lunghezza del datagramma sbagliata (righe con riempimento, codice di formato sbagliato); `strips` diverso da 15; versione diversa da 1 |
 | Nessuna immagine per un attimo dopo un riavvio veloce | Stessa sessione con un numero di frame più basso: scegli una nuova sessione casuale a ogni avvio |
-| Rosso e blu scambiati | Il codice di formato non corrisponde all'ordine dei pixel in memoria |
+| Rosso e blu scambiati | Il codice di formato non corrisponde all'ordine dei pixel in memoria, per esempio RGBA inviato come BGRX8888 |
 | Immagine capovolta | Lettura dalla GPU con la prima riga in basso: capovolgi le righe |
 | NO SIGNAL durante il menu di pausa | Nessun pacchetto di pausa, o inviato meno spesso di ogni 500 ms |
 | Su Windows la discovery fallisce dopo un riavvio del demone | `SIO_UDP_CONNRESET` non è stato disattivato |
