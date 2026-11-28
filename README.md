@@ -45,6 +45,8 @@ Only one daemon runs per user: starting it again opens the window of the running
 ## Games
 Each player has a video port on 127.0.0.1, by default 47811-47814 for P1-P4; the same port takes the video over UDP and over TCP (TCP is for programs without UDP, such as the MAME plugin). The game asks the discovery for the ports (`WHOAMI` on 127.0.0.1:47810). The protocol, the discovery answer and ready examples for C, C++, C#, Python, JavaScript, Lua, Godot, Unity, Unreal and MAME are in [examples](examples/README.md).
 
+**Game developers:** the specification for sending video to the scopes, over UDP or TCP, is in [docs/GAME_INTEGRATION.md](docs/GAME_INTEGRATION.md).
+
 ## Test clip
 `tools/make_clip.py` makes a clip already encoded in the scope format (Python 3 and numpy; Pillow only for `--images`), for example `python tools/make_clip.py -o test.ofclip`. `tools/test_clip.ofclip` is ready to use: `OpenFIRE-Scope-Daemon --play-clip tools/test_clip.ofclip`.
 
@@ -147,6 +149,8 @@ Gira un solo demone per utente: avviarlo di nuovo apre la finestra di quello gi�
 
 ## Giochi
 Ogni giocatore ha una porta video su 127.0.0.1, in partenza 47811-47814 per P1-P4; la stessa porta riceve il video in UDP e in TCP (il TCP serve ai programmi senza UDP, come il plugin di MAME). Il gioco chiede le porte alla discovery (`WHOAMI` su 127.0.0.1:47810). Il protocollo, la risposta della discovery ed esempi pronti per C, C++, C#, Python, JavaScript, Lua, Godot, Unity, Unreal e MAME sono in [examples](examples/README.md).
+
+**Sviluppatori di giochi:** le specifiche per inviare il video ai mirini, via UDP o TCP, sono in [docs/GAME_INTEGRATION.md](docs/GAME_INTEGRATION.md#versione-italiana).
 
 ## Clip di prova
 `tools/make_clip.py` crea una clip già codificata nel formato del mirino (Python 3 e numpy; Pillow solo per `--images`), per esempio `python tools/make_clip.py -o prova.ofclip`. `tools/test_clip.ofclip` è pronta da usare: `OpenFIRE-Scope-Daemon --play-clip tools/test_clip.ofclip`.

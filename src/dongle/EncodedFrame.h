@@ -23,7 +23,7 @@ struct EncodedFrame {
     // EN: generation of the slot when the frame was encoded: the writer drops a frame of an older generation.
     // IT: generazione dello slot quando il frame e' stato codificato: lo scrittore scarta un frame di una generazione piu' vecchia.
     quint32 generation = 0;
-    double fps = 30.0;   // EN: frequency chosen for it: a slice write longer than 1/fps is congestion / IT: frequenza scelta: scrivere una fascia per piu' di 1/fps e' congestione
+    double fps = 30.0;   // EN: frequency chosen for it: a write late by more than 1/fps is congestion / IT: frequenza scelta: una scrittura in ritardo di piu' di 1/fps e' congestione
 
     int bytes() const
     {

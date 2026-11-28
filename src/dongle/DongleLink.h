@@ -13,8 +13,9 @@
 
 // EN: Link to one dongle: one thread per open port, never waiting for other ports. It opens the port, asks
 //     WHOAMI, reads the frames of the dongle, measures the USB bandwidth once while the dongle is free and
-//     writes one USB frame at a time: control messages first, then the bandwidth test or the video slices.
-//     START is a barrier: the frame being written ends, the old slices are dropped, then START and the new video.
+//     writes one at a time: control messages first, then the bandwidth test or the video, every frame with all its
+//     slices in one write. START is a barrier: the write in progress ends, the old frames are dropped, then START and
+//     the new video.
 //     It is also the writer of the slot: it keeps the bandwidth credit (0.8 * C per second, at most 30 KB) and
 //     the estimate of C (down at every congestion, up to the test and then further while the USB has room),
 //     sends PAUSE every 200 ms while the slot is paused and sends again the last frame really sent after 100 ms
@@ -22,8 +23,9 @@
 //     The object lives in the main thread; its signals reach the main thread queued.
 // IT: Collegamento a un dongle: un thread per porta aperta, che non aspetta mai le altre porte. Apre la porta,
 //     chiede WHOAMI, legge le trame del dongle, misura una volta la banda USB mentre il dongle e' libero e
-//     scrive una trama USB alla volta: prima i messaggi di controllo, poi la prova di banda o le fasce video.
-//     START e' una barriera: la trama in scrittura finisce, le fasce vecchie si scartano, poi START e il video nuovo.
+//     scrive una cosa alla volta: prima i messaggi di controllo, poi la prova di banda o il video, ogni frame con tutte
+//     le sue fasce in una scrittura. START e' una barriera: la scrittura in corso finisce, i frame vecchi si scartano,
+//     poi START e il video nuovo.
 //     E' anche lo scrittore dello slot: tiene il credito di banda (0,8 * C al secondo, al massimo 30 KB) e la
 //     stima di C (giu' a ogni congestione, su fino alla prova e poi oltre finche' la USB ha spazio), manda
 //     PAUSE ogni 200 ms mentre lo slot e' in pausa e rimanda l'ultimo frame davvero inviato dopo 100 ms senza
@@ -99,7 +101,7 @@ private:
     bool startFrame(const EncodedFramePtr &frame, qint64 now);
     void writeFrame(const QByteArray &frame, Writing kind, qint64 now);
     void updateCredit(qint64 now);
-    void congestion(qint64 now);
+    void congestion(qint64 now, double cut = 0.8);   // EN: C * cut / IT: C * cut
 
     const QString m_location;
     const QThread::Priority m_priority;
@@ -119,7 +121,7 @@ private:
 
     // EN: state of the link thread only / IT: stato del solo thread del collegamento
     QList<QByteArray> m_control;      // EN: control frames waiting / IT: trame di controllo in attesa
-    QList<QByteArray> m_tx;           // EN: slices of the frame in transmission / IT: fasce del frame in trasmissione
+    QList<QByteArray> m_tx;           // EN: frame in transmission, its slices in one write / IT: frame in trasmissione, le sue fasce in una scrittura
     int m_txIndex = 0;
     int m_txBytes = 0;
     int m_txQSum = 0;
@@ -151,6 +153,7 @@ private:
     int m_winFull = 0;                // EN: of which filling their USB budget / IT: di cui che riempiono il loro budget USB
     qint64 m_lastCongestionMs = -1000000;
     qint64 m_lastDecreaseMs = -1000000;
+    double m_lastCut = 1.0;           // EN: cut of the last decrease / IT: taglio dell'ultimo calo
     qint64 m_lastRaiseMs = 0;
     bool m_haveStat = false;
     quint32 m_lastDrop = 0, m_lastQfull = 0;

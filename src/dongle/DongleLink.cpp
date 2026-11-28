@@ -38,6 +38,14 @@ constexpr double kProbeRate = 0.03;        // EN: per second / IT: al secondo
 constexpr double kProbeFastBusy = 0.60;
 constexpr double kProbeBusyBelow = 0.85;
 constexpr double kSaturatedBusy = 0.95;
+// EN: USB only full (busy at least 95%, no DROP or QFULL): C goes down just enough to bring the busy time back to 90%,
+//     the middle of the band where C stays, at most by 20% like the other congestions. E.g. 98.8% busy: -9% and not -20%.
+//     The frames take 0.8 * C, so the busy time follows C.
+// IT: USB solo piena (occupata almeno il 95%, niente DROP o QFULL): C scende quanto basta per riportare l'occupazione al
+//     90%, a meta' della fascia in cui C resta, al massimo del 20% come le altre congestioni. Per esempio 98,8%: -9% e non
+//     -20%. I frame prendono 0,8 * C, quindi l'occupazione segue C.
+constexpr double kTargetBusy = 0.90;
+constexpr double kCongestionCut = 0.8;     // EN: C * 0.8 at a congestion / IT: C * 0,8 a una congestione
 constexpr double kFullFrame = 0.85;        // EN: share of the USB budget of its frame / IT: quota del budget USB del suo frame
 constexpr int kBusyWindowMs = 1000;
 constexpr int kBusyWindowFrames = 5;       // EN: fewer frames in the window: no judgement / IT: meno frame nella finestra: nessun giudizio
@@ -200,9 +208,13 @@ void DongleLink::run()
         if (ev.writeFinished) {
             if (m_writing != Writing::None) m_winBusyMs += double(now - m_writeStartMs);   // EN: USB busy / IT: USB occupata
             if (m_writing == Writing::Video) {
-                // EN: congestion: one slice written in more than one frame time. / IT: congestione: una fascia scritta in piu' del tempo di un frame.
+                // EN: congestion: the frame written later by more than one frame time than at C (KB/s = bytes/ms):
+                //     a frame bigger than usual takes longer without being a congestion.
+                // IT: congestione: il frame scritto in ritardo di piu' del tempo di un frame rispetto a C (KB/s = byte/ms):
+                //     un frame piu' grande del solito dura di piu' senza essere una congestione.
                 const double fps = m_txFrame ? m_txFrame->fps : 30.0;
-                if (double(now - m_writeStartMs) > 1000.0 / qMax(1.0, fps)) congestion(now);
+                const double atCapacityMs = double(m_txBytes) / qMax(1.0, m_capacity.load());
+                if (double(now - m_writeStartMs) > atCapacityMs + 1000.0 / qMax(1.0, fps)) congestion(now);
             }
             if (m_writing == Writing::Video && m_lastSliceWriting) {
                 ++m_framesSent;
@@ -336,7 +348,7 @@ void DongleLink::updateCredit(qint64 now)
         // EN: Without the test the new value also becomes the ceiling, so that it is not climbed back to at once.
         // IT: Senza la prova il nuovo valore diventa anche il tetto, cosi' non ci si risale subito.
         if (video && busy >= kSaturatedBusy && (m_capacity.load() > m_capacityTop || !m_capacityMeasured)) {
-            congestion(now);
+            congestion(now, qMax(kCongestionCut, kTargetBusy / busy));
             if (!m_capacityMeasured) m_capacityTop = qMin(m_capacityTop, m_capacity.load());
         }
         m_winStartMs = now;
@@ -364,16 +376,27 @@ void DongleLink::updateCredit(qint64 now)
     m_lastRaiseMs = now;
 }
 
-void DongleLink::congestion(qint64 now)
+void DongleLink::congestion(qint64 now, double cut)
 {
     m_lastCongestionMs = now;
     m_probeOk = false;
-    if (now - m_lastDecreaseMs < kDecreaseEveryMs) return;
+    // EN: within 500 ms of the last decrease only the part missing to a stronger cut, e.g. a DROP 200 ms after the -9% of
+    //     the USB only full: about -12% more, -20% in all as by itself.
+    // IT: entro 500 ms dall'ultimo calo solo la parte che manca a un taglio piu' forte, per esempio un DROP 200 ms dopo
+    //     il -9% della USB solo piena: circa -12% in piu', -20% in tutto come da solo.
+    if (now - m_lastDecreaseMs < kDecreaseEveryMs) {
+        if (cut < m_lastCut) {
+            m_capacity.store(qMax(qMin(kMinCapacityKBs, 0.5 * m_capacityTop), m_capacity.load() * cut / m_lastCut));
+            m_lastCut = cut;
+        }
+        return;
+    }
     m_lastDecreaseMs = now;
+    m_lastCut = cut;
     // EN: hysteresis: a congestion above the test waits longer before the next try. / IT: isteresi: una congestione sopra la prova aspetta di piu' prima del prossimo tentativo.
     if (m_capacity.load() > m_capacityTop) m_probeWaitMs = qMin<qint64>(kProbeWaitMaxMs, 2 * m_probeWaitMs);
     // EN: floor: half of the ceiling, at most 200 KB/s. / IT: minimo: meta' del tetto, al massimo 200 KB/s.
-    m_capacity.store(qMax(qMin(kMinCapacityKBs, 0.5 * m_capacityTop), m_capacity.load() * 0.8));
+    m_capacity.store(qMax(qMin(kMinCapacityKBs, 0.5 * m_capacityTop), m_capacity.load() * cut));
 }
 
 bool DongleLink::startFrame(const EncodedFramePtr &frame, qint64 now)
@@ -390,22 +413,30 @@ bool DongleLink::startFrame(const EncodedFramePtr &frame, qint64 now)
     m_txBytes = 0;
     m_txQSum = 0;
     int slices = 0;
+    // EN: all the slices one after the other in one write: every write has a fixed cost (its end waited, then the next
+    //     one started) that with 15 writes per frame took about 25% of the USB on a fast port. The dongle reads a
+    //     stream and passes every slice on as soon as it is complete, so the first slice does not arrive later.
+    // IT: tutte le fasce una dopo l'altra in una scrittura: ogni scrittura ha un costo fisso (la sua fine attesa, poi
+    //     l'avvio della successiva) che con 15 scritture per frame si prendeva circa il 25% della USB su una porta
+    //     veloce. Il dongle legge un flusso e passa avanti ogni fascia appena e' completa, quindi la prima non arriva dopo.
+    QByteArray all;
+    all.reserve(need);
     for (int i = 0; i < OF_SCOPE_STRIPS; ++i) {
         const EncodedSlice &s = frame->slices[i];
         if (s.data.isEmpty()) continue;
-        QByteArray f = UsbFrame::video(number, uint8_t(i), s.q, uint8_t(m_player),
-                                       reinterpret_cast<const uint8_t *>(s.data.constData()), int(s.data.size()));
-        m_txBytes += int(f.size());
+        all.append(UsbFrame::video(number, uint8_t(i), s.q, uint8_t(m_player),
+                                   reinterpret_cast<const uint8_t *>(s.data.constData()), int(s.data.size())));
         m_txQSum += s.q;
         ++slices;
-        m_tx.append(f);
     }
+    m_txBytes = int(all.size());
     if (slices > 0) m_txQSum /= slices;
     m_txFrame = frame;
     m_txGeneration = m_generation;
     m_lastFrameStartMs = now;
-    if (!m_tx.isEmpty()) {
-        m_lastSliceWriting = (m_tx.size() == 1);
+    if (!all.isEmpty()) {
+        m_tx.append(all);
+        m_lastSliceWriting = true;   // EN: the only write of the frame / IT: l'unica scrittura del frame
         writeFrame(m_tx[m_txIndex++], Writing::Video, now);
     }
     return true;

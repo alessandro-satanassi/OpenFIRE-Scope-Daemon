@@ -74,6 +74,8 @@ const double AanScale[8] = { 1.0, 1.387039845, 1.306562965, 1.175875602, 1.0, 0.
 std::once_flag g_tablesOnce;
 void initCategory();
 bool g_coded[Strips][Mcus];
+float g_quantLum[100][64], g_quantChr[100][64];
+void scaleTable(const uint8_t *base, int q, float *recipZigzag);
 float g_norm[64];   // EN: AAN output -> orthonormal DCT, zigzag order / IT: uscita AAN -> DCT ortonormale, ordine zigzag
 
 void buildTables()
@@ -92,6 +94,10 @@ void buildTables()
         g_norm[k] = float(1.0 / (8.0 * AanScale[n / 8] * AanScale[n % 8]));
     }
     initCategory();
+    for (int q = 1; q <= 100; ++q) {
+        scaleTable(QLum, q, g_quantLum[q - 1]);
+        scaleTable(QChr, q, g_quantChr[q - 1]);
+    }
 }
 
 // EN: once for the whole program, even with several encoders starting together.
@@ -250,26 +256,28 @@ ScopeEncoder::ScopeEncoder()
 
 void ScopeEncoder::analyze(const uint8_t *rgb)
 {
-    // EN: luminance of every pixel, the outside ones read at the edge; JFIF in 16-bit fixed point.
-    // IT: luminanza di ogni pixel, quelli esterni letti sul bordo; JFIF in virgola fissa a 16 bit.
+    // EN: The same four RGB pixels provide both luminance and subsampled chroma.
+    // IT: Gli stessi quattro pixel RGB forniscono sia la luminanza sia la crominanza sottocampionata.
     constexpr float inv16 = 1.0f / 65536.0f;
-    for (int i = 0; i < W * H; ++i) {
-        const uint8_t *p = rgb + size_t(m_fillIndex[i]) * 3;
-        m_y[i] = float(19595 * p[0] + 38470 * p[1] + 7471 * p[2]) * inv16 - 128.0f;
-    }
-    // EN: Cb and Cr as the mean of every 2x2 square (the sum of 4 pixels, divided once).
-    // IT: Cb e Cr come media di ogni quadrato 2x2 (la somma di 4 pixel, divisa una volta).
     constexpr float inv18 = 1.0f / 262144.0f;
+    auto luminance = [](const uint8_t *p) {
+        return float(19595 * p[0] + 38470 * p[1] + 7471 * p[2]) * inv16 - 128.0f;
+    };
     for (int cy = 0; cy < H / 2; ++cy) {
+        const int y = 2 * cy * W;
         for (int cx = 0; cx < W / 2; ++cx) {
-            int r = 0, g = 0, b = 0;
-            for (int k = 0; k < 4; ++k) {
-                const int i = (cy * 2 + (k >> 1)) * W + cx * 2 + (k & 1);
-                const uint8_t *p = rgb + size_t(m_fillIndex[i]) * 3;
-                r += p[0];
-                g += p[1];
-                b += p[2];
-            }
+            const int i = y + 2 * cx;
+            const uint8_t *tl = rgb + size_t(m_fillIndex[i]) * 3;
+            const uint8_t *tr = rgb + size_t(m_fillIndex[i + 1]) * 3;
+            const uint8_t *bl = rgb + size_t(m_fillIndex[i + W]) * 3;
+            const uint8_t *br = rgb + size_t(m_fillIndex[i + W + 1]) * 3;
+            m_y[i] = luminance(tl);
+            m_y[i + 1] = luminance(tr);
+            m_y[i + W] = luminance(bl);
+            m_y[i + W + 1] = luminance(br);
+            const int r = tl[0] + tr[0] + bl[0] + br[0];
+            const int g = tl[1] + tr[1] + bl[1] + br[1];
+            const int b = tl[2] + tr[2] + bl[2] + br[2];
             m_cb[cy * (W / 2) + cx] = float(-11059 * r - 21709 * g + 32768 * b) * inv18;
             m_cr[cy * (W / 2) + cx] = float(32768 * r - 27439 * g - 5329 * b) * inv18;
         }
@@ -315,9 +323,8 @@ void ScopeEncoder::analyze(const uint8_t *rgb)
 
 int ScopeEncoder::encodeSlice(int sy, int q, uint8_t *out, int cap, int *nonZero) const
 {
-    float recipLum[64], recipChr[64];
-    scaleTable(QLum, q, recipLum);
-    scaleTable(QChr, q, recipChr);
+    const float *recipLum = g_quantLum[q - 1];
+    const float *recipChr = g_quantChr[q - 1];
 
     // EN: the bit writer stays in local variables (writing through a uint8_t pointer would otherwise force them
     //     back to memory at every byte); 32 bits are written at a time. After a flush at most 31 bits wait, and
