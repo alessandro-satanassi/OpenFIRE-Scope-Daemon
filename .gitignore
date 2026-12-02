@@ -54,3 +54,6 @@ compile_commands.json
 *creator.user*
 
 *_qmlcache.qrc
+
+# EN: '*build-*' above would also hide the release workflow. / IT: '*build-*' qui sopra nasconderebbe anche il workflow di release.
+!/.github/workflows/build-package-release.yml

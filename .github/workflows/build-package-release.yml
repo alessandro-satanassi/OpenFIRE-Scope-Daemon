@@ -1,0 +1,189 @@
+name: Scope Daemon - Build, Package and Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Pubblicare una release GitHub? / Publish a GitHub release?"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # EN: when publishing, a tag already on another commit stops everything before the builds.
+  # IT: in pubblicazione, un tag gia' su un altro commit ferma tutto prima delle build.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Verify tag does not identify a different commit
+        if: inputs.publish
+        shell: bash
+        run: |
+          version=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          match = re.search(
+              r'\bproject\(\s*OpenFIRE-Scope-Daemon\s+VERSION\s+(\d+\.\d+\.\d+)(?=\s|\))',
+              Path('CMakeLists.txt').read_text(encoding='utf-8'), re.IGNORECASE,
+          )
+          if not match:
+              raise SystemExit('Expected a three-part project version in CMakeLists.txt')
+          print(match[1])
+          PY
+          )
+          TAG_NAME="v${version}"
+          tag_ref="refs/tags/${TAG_NAME}"
+          refs=$(git ls-remote --tags origin "$tag_ref" "${tag_ref}^{}")
+          tag_sha=$(awk -v ref="${tag_ref}^{}" '$2 == ref { print $1 }' <<< "$refs")
+          if [[ -z "$tag_sha" ]]; then
+            tag_sha=$(awk -v ref="$tag_ref" '$2 == ref { print $1 }' <<< "$refs")
+          fi
+          if [[ -n "$tag_sha" && "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG_NAME identifies a different commit. Update the version in CMakeLists.txt."
+            exit 1
+          fi
+          echo "Tag $TAG_NAME: ok"
+
+  # EN: a release needs only the Release builds: a failing Debug build must not block it.
+  # IT: una release usa solo le build Release: una Debug che fallisce non deve bloccarla.
+  windows:
+    needs: version
+    uses: ./.github/workflows/cmake-windows.yml
+    with:
+      release_only: ${{ inputs.publish }}
+
+  linux:
+    needs: version
+    uses: ./.github/workflows/cmake-linux.yml
+    with:
+      release_only: ${{ inputs.publish }}
+
+  macos:
+    needs: version
+    uses: ./.github/workflows/cmake-macos.yml
+    with:
+      release_only: ${{ inputs.publish }}
+
+  release:
+    if: inputs.publish
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: scope-daemon-github-release
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download Release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: OpenFIRE-Scope-Daemon-*-Release
+          path: artifacts
+
+      - name: Prepare release files and notes
+        id: prepare
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import shutil
+          import tarfile
+          from pathlib import Path
+
+          project = 'OpenFIRE-Scope-Daemon'
+          cmake = Path('CMakeLists.txt').read_text(encoding='utf-8')
+          version = re.search(
+              rf'\bproject\(\s*{project}\s+VERSION\s+(\d+\.\d+\.\d+)(?=\s|\))',
+              cmake, re.IGNORECASE,
+          )
+          if not version:
+              raise RuntimeError('Expected a three-part project version in CMakeLists.txt')
+          tag = 'v' + version[1]
+
+          artifacts = Path('artifacts')
+          output = Path('release-assets')
+          output.mkdir()
+
+          def artifact(label):
+              folders = list(artifacts.glob(f'{project}-{label}-Qt*-Release'))
+              if len(folders) != 1 or not folders[0].is_dir():
+                  raise RuntimeError(f'Expected exactly one Release artifact for {label}')
+              return folders[0]
+
+          def require_file(path):
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise RuntimeError(f'Missing or empty build file: {path}')
+              return path
+
+          for toolchain, label in (('MSVC', 'Windows Artifact (MSVC)'), ('MinGW', 'Windows Artifact (MinGW)')):
+              folder = artifact(label)
+              require_file(folder / 'OpenFIRE Scope Daemon' / f'{project}.exe')
+              shutil.make_archive(str(output / f'{project}-Windows-x64-{toolchain}'), 'zip', folder)
+
+          for arch, image_arch, label in (
+              ('x86_64', 'x86_64', 'Linux x86 AppImage'),
+              ('arm64', 'aarch64', 'Linux ARM AppImage'),
+          ):
+              folder = artifact(label)
+              image = require_file(folder / f'OpenFIRE_Scope_Daemon-{image_arch}.AppImage')
+              rule = Path('linux/70-openfire-scope.rules')
+              require_file(folder / rule)
+              # Artifact extraction drops executable permissions. Preserve them in the release tarball.
+              with tarfile.open(output / f'{project}-Linux-{arch}.tar.gz', 'w:gz') as archive:
+                  entry = archive.gettarinfo(image, arcname=image.name)
+                  entry.mode = 0o755
+                  with image.open('rb') as data:
+                      archive.addfile(entry, data)
+                  archive.add(folder / rule, arcname=rule.as_posix())
+
+          dmg = require_file(artifact('macOS Universal DMG') / f'{project}-universal.dmg')
+          shutil.copyfile(dmg, output / f'{project}-macOS-Universal.dmg')
+
+          repository = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+          readme = f"{repository}/blob/{os.environ['GITHUB_SHA']}/README.md"
+          notes = Path('.github/release_templates/ScopeDaemon.md').read_text(encoding='utf-8')
+          assets = sorted(p.name for p in output.iterdir())
+          linked_assets = set(re.findall(r'@DOWNLOAD@/([^\s)]+)', notes))
+          if linked_assets != set(assets):
+              raise RuntimeError('Release notes and packaged asset names differ')
+          download = f'{repository}/releases/download/{tag}'
+          Path('release-notes.md').write_text(
+              notes.replace('@DOWNLOAD@', download).replace('@README@', readme),
+              encoding='utf-8',
+          )
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              print(f'tag={tag}', file=out)
+          print(f'{tag}: {", ".join(assets)}')
+          PY
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.prepare.outputs.tag }}
+        run: |
+          tag_ref="refs/tags/${TAG_NAME}"
+          refs=$(git ls-remote --tags origin "$tag_ref" "${tag_ref}^{}")
+          tag_sha=$(awk -v ref="${tag_ref}^{}" '$2 == ref { print $1 }' <<< "$refs")
+          if [[ -z "$tag_sha" ]]; then
+            tag_sha=$(awk -v ref="$tag_ref" '$2 == ref { print $1 }' <<< "$refs")
+          fi
+          if [[ -n "$tag_sha" && "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG_NAME identifies a different commit. Update the version in CMakeLists.txt."
+            exit 1
+          fi
+
+          # With assets attached, gh publishes its draft only after every upload succeeds.
+          gh release create "$TAG_NAME" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "OpenFIRE Scope Daemon $TAG_NAME" \
+            --notes-file release-notes.md
