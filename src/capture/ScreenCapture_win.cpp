@@ -36,6 +36,7 @@
 #include "app/Log.h"
 #include "capture/AimInput.h"
 #include "capture/CaptureGeometry.h"
+#include "capture/WindowCapture.h"
 #include "udp/SlotInput.h"
 
 namespace {
@@ -44,6 +45,7 @@ constexpr qint64 kRetryMs = 500;
 constexpr qint64 kReleaseAfterMs = 2000;   // EN: not needed for so long -> released / IT: non serve da tanto -> si rilascia
 constexpr qint64 kCropEveryMs = 16;
 constexpr unsigned long kIdleMs = 20;
+constexpr unsigned long kWindowPollMs = 2;   // EN: window mode, no new image yet / IT: modalita' finestra, ancora nessuna immagine nuova
 constexpr int Side = CaptureGeometry::Side;
 
 QString hex(HRESULT hr)
@@ -341,6 +343,13 @@ void ScreenCapture::configure(bool enabled, const QString &monitor, int zoom)
     m_zoom = std::clamp(zoom, 1, 4);
 }
 
+void ScreenCapture::setWindowMode(bool on, const QString &title)
+{
+    QMutexLocker lock(&m_mutex);
+    m_window = on;
+    m_windowTitle = title;
+}
+
 void ScreenCapture::stopCapture()
 {
     m_stop.store(true);
@@ -351,6 +360,11 @@ bool ScreenCapture::aimMissing(int player) const
 {
     if (player < 1 || player > Settings::Players) return false;
     return m_aimMissing[player - 1].load();
+}
+
+bool ScreenCapture::windowMissing() const
+{
+    return m_windowMissing.load();
 }
 
 void ScreenCapture::run()
@@ -365,6 +379,12 @@ void ScreenCapture::run()
     int lastX[Settings::Players] = {}, lastY[Settings::Players] = {}, lastZoom[Settings::Players] = {};
     qint64 lastCrop[Settings::Players] = {};
     std::vector<uint8_t> crop(size_t(Side) * Side * 3);
+    // EN: window mode / IT: modalita' finestra
+    WindowGrabber window;
+    QString openedTitle;
+    std::vector<uint8_t> windowImage(size_t(Side) * Side * 3);
+    bool haveWindowImage = false;
+    qint64 lastGrab = 0;
 
     auto setLive = [this](bool on) {
         for (SlotInput *s : m_slots)
@@ -374,6 +394,12 @@ void ScreenCapture::run()
         setLive(false);
         d.reset();
         for (auto &m : m_aimMissing) m.store(false);
+    };
+    auto releaseWindow = [&]() {
+        setLive(false);
+        window.close();
+        haveWindowImage = false;
+        m_windowMissing.store(false);
     };
     auto lost = [&](const QString &why, qint64 now) {
         Log::warn(tr("Screen capture lost (%1), trying again every 500 ms").arg(why));
@@ -388,13 +414,18 @@ void ScreenCapture::run()
         QString monitor;
         int zoom;
         quint64 serial;
+        bool windowMode;
+        QString title;
         {
             QMutexLocker lock(&m_mutex);
             enabled = m_enabled;
             monitor = m_monitor;
             zoom = m_zoom;
             serial = m_configSerial;
+            windowMode = m_window;
+            title = m_windowTitle;
         }
+        if (!windowMode) m_windowMissing.store(false);
         const qint64 now = monotonicMs();
         bool wanted[Settings::Players] = {};
         int wantedCount = 0;
@@ -408,10 +439,74 @@ void ScreenCapture::run()
         }
         const bool needed = enabled && wantedCount > 0;
         if (needed) lastNeeded = now;
-        if (d.dup && (!enabled || serial != openedSerial || now - lastNeeded >= kReleaseAfterMs)) release();
+        if (d.dup && (windowMode || !enabled || serial != openedSerial || now - lastNeeded >= kReleaseAfterMs)) release();
+        if (window.isOpen() && (!windowMode || !enabled || title != openedTitle || now - lastNeeded >= kReleaseAfterMs))
+            releaseWindow();
         if (!needed) {
             for (auto &m : m_aimMissing) m.store(false);
+            m_windowMissing.store(false);
             msleep(kIdleMs);
+            continue;
+        }
+
+        if (windowMode) {
+            // EN: window mode: the whole image of the window, no aim point; the rest of the loop is not used.
+            // IT: modalita' finestra: tutta l'immagine della finestra, nessun punto di mira; il resto del ciclo non si usa.
+            for (auto &m : m_aimMissing) m.store(false);
+            if (!window.isOpen()) {
+                if (now < retryAt) {
+                    msleep(kIdleMs);
+                    continue;
+                }
+                QString error;
+                bool notFound = false;
+                if (!window.open(title, &error, &notFound)) {
+                    m_windowMissing.store(notFound);
+                    if (error != lastError) Log::warn(tr("Window capture not available: %1. Trying again every 500 ms").arg(error));
+                    lastError = error;
+                    retryAt = now + kRetryMs;
+                    msleep(kIdleMs);
+                    continue;
+                }
+                m_windowMissing.store(false);
+                Log::info(tr("Window capture of \"%1\"").arg(title));
+                lastError.clear();
+                openedTitle = title;
+                haveWindowImage = false;
+                lastGrab = 0;
+                setLive(true);
+            }
+            const qint64 t = monotonicMs();
+            bool fresh = false;
+            if (t - lastGrab >= kCropEveryMs) {
+                QString error;
+                const WindowGrabber::Result r = window.grab(windowImage.data(), &error);
+                if (r == WindowGrabber::Result::Lost) {
+                    Log::warn(tr("Window capture lost (%1), trying again every 500 ms").arg(error));
+                    releaseWindow();
+                    lastError.clear();
+                    retryAt = t + kRetryMs;
+                    continue;
+                }
+                if (r == WindowGrabber::Result::Frame) {
+                    fresh = true;
+                    haveWindowImage = true;
+                    lastGrab = t;
+                }
+            }
+            // EN: a new image to every slot in capture; a slot that just entered gets the last one at once.
+            // IT: un'immagine nuova a ogni slot in cattura; uno slot appena entrato riceve subito l'ultima.
+            if (haveWindowImage) {
+                for (int p = 0; p < Settings::Players; ++p) {
+                    if (!wanted[p] || !(fresh || newDesktop[p])) continue;
+                    const std::shared_ptr<InputFrame> frame = m_slots[p]->acquire();
+                    if (!frame) continue;
+                    std::memcpy(frame->rgb, windowImage.data(), windowImage.size());
+                    m_slots[p]->publishCapture(frame);
+                    newDesktop[p] = false;
+                }
+            }
+            if (!fresh) msleep(kWindowPollMs);
             continue;
         }
 
@@ -535,4 +630,5 @@ void ScreenCapture::run()
         }
     }
     release();
+    releaseWindow();
 }

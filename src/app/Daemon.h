@@ -76,6 +76,11 @@ public:
     //     "CAPTURE;ON", spenta a ogni avvio) o, con l'opzione nelle impostazioni, da sola. Poi solo per i giocatori senza video.
     bool captureActive() const { return m_captureActive; }
     bool captureOn() const;
+    // EN: window mode of the capture (menu, off at every start): the image comes from the scope window of the
+    //     game (Settings::captureWindowTitle) instead of around the aim point. Choosing it turns the capture on.
+    // IT: modalita' finestra della cattura (menu, spenta a ogni avvio): l'immagine arriva dalla finestra del mirino
+    //     del gioco (Settings::captureWindowTitle) invece che attorno al punto di mira. Sceglierla accende la cattura.
+    bool captureWindow() const { return m_captureWindow; }
 
     // EN: from a local program through the discovery port (127.0.0.1 only): "SUSPEND;T=n" releases the serial
     //     ports for n seconds (1-600, "SUSPEND" alone 120), "RESUME" ends it before; "CAPTURE;ON" and
@@ -100,6 +105,7 @@ public slots:
     void setCaptureEnabled(bool on);
     void setCaptureActive(bool on);
     void setCaptureZoom(int zoom);
+    void setCaptureWindow(bool on);
     void retryPort(const QString &port);
 
 signals:
@@ -127,6 +133,7 @@ private:
     ScreenCapture *m_capture = nullptr;
     QTimer *m_captureTimer = nullptr;
     bool m_captureActive = false;   // EN: turned on, off at every start / IT: accesa, spenta a ogni avvio
+    bool m_captureWindow = false;   // EN: window mode, off at every start / IT: modalita' finestra, spenta a ogni avvio
     quint32 m_captureFlags = 0;   // EN: aim missing and duplicate lightguns, last seen / IT: mira mancante e lightgun doppie, ultime viste
     QStringList m_warnings;
     QString m_portWarning;   // EN: last port change not applied / IT: ultimo cambio di porte non applicato

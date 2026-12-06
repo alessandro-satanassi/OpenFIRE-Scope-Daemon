@@ -50,6 +50,13 @@ void ScreenCapture::configure(bool enabled, const QString &monitor, int zoom)
     m_zoom = zoom;
 }
 
+void ScreenCapture::setWindowMode(bool on, const QString &title)
+{
+    QMutexLocker lock(&m_mutex);
+    m_window = on;
+    m_windowTitle = title;
+}
+
 void ScreenCapture::stopCapture()
 {
     m_stop.store(true);
@@ -57,6 +64,11 @@ void ScreenCapture::stopCapture()
 }
 
 bool ScreenCapture::aimMissing(int) const
+{
+    return false;
+}
+
+bool ScreenCapture::windowMissing() const
 {
     return false;
 }

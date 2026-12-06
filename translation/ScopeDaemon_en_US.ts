@@ -250,6 +250,18 @@
         <source>Capture zoom %1x</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Window &quot;%1&quot; not found: start the game and keep its scope window open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Capture of the window &quot;%1&quot; chosen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Capture around the aim point chosen</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Discovery</name>
@@ -835,6 +847,42 @@
         <source>Screen capture of %1 (%2×%3)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Window capture not available: %1. Trying again every 500 ms</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Window capture of &quot;%1&quot;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Window capture lost (%1), trying again every 500 ms</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Windows Graphics Capture not available (Windows 10 1903 or later is needed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>window &quot;%1&quot; not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>capture of the window not started (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>window closed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>capture error (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>window format %1 not supported</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialog</name>
@@ -1047,6 +1095,10 @@
     <message>
         <location line="+50"/>
         <source>Resume</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Capture the Silent Scope scope window</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

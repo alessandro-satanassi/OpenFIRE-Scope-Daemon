@@ -78,8 +78,16 @@ public:
     // EN: from the main thread; used from the next round of the capture. monitor: empty = primary.
     // IT: dal thread principale; vale dal giro successivo della cattura. monitor: vuoto = principale.
     void configure(bool enabled, const QString &monitor, int zoom);
+    // EN: from the main thread: window mode, the image comes from the window with this exact title (Windows
+    //     Graphics Capture, see WindowCapture.h) instead of the square around the aim point. Everything else
+    //     is the same: on only while configure() turns it on and only for the slots that want the capture.
+    // IT: dal thread principale: modalita' finestra, l'immagine arriva dalla finestra con questo titolo esatto
+    //     (Windows Graphics Capture, vedi WindowCapture.h) invece che dal quadrato attorno al punto di mira. Tutto
+    //     il resto e' uguale: accesa solo mentre configure() la accende e solo per gli slot che vogliono la cattura.
+    void setWindowMode(bool on, const QString &title);
     void stopCapture();                 // EN: stops and waits / IT: ferma e aspetta
     bool aimMissing(int player) const;  // EN: in capture without an aim of its own / IT: in cattura senza una mira sua
+    bool windowMissing() const;         // EN: window mode, window not found / IT: modalita' finestra, finestra non trovata
 
 protected:
     void run() override;
@@ -92,8 +100,11 @@ private:
     QString m_monitor;
     int m_zoom = 2;
     quint64 m_configSerial = 0;   // EN: grows at every change of monitor / IT: cresce a ogni cambio di monitor
+    bool m_window = false;
+    QString m_windowTitle;
     std::atomic<bool> m_stop{ false };
     std::atomic<bool> m_aimMissing[Settings::Players]{};
+    std::atomic<bool> m_windowMissing{ false };
 };
 
 #endif // OFD_SCREENCAPTURE_H

@@ -218,6 +218,8 @@ QStringList Daemon::warnings() const
     out << m_udp->warnings();
     for (int p = 1; p <= Settings::Players; ++p)
         if (m_aim->duplicate(p)) out << tr("P%1: two lightguns with the same VID:PID, only the first one aims").arg(p);
+    if (m_captureWindow && captureOn() && m_capture->windowMissing())
+        out << tr("Window \"%1\" not found: start the game and keep its scope window open").arg(m_settings->captureWindowTitle());
     if (m_suspended) out.prepend(tr("Suspended: the serial ports are released"));
     return out;
 }
@@ -359,7 +361,27 @@ bool Daemon::captureOn() const
 
 void Daemon::applyCapture()
 {
+    m_capture->setWindowMode(m_captureWindow, m_settings->captureWindowTitle());
     m_capture->configure(captureOn(), m_settings->captureMonitor(), m_settings->captureZoom());
+}
+
+void Daemon::setCaptureWindow(bool on)
+{
+    if (!Settings::captureSupported()) return;
+    if (on && !m_settings->captureEnabled()) {
+        Log::warn(tr("The screen capture is not allowed in the settings: it stays off"));
+        emit statusChanged();   // EN: the menu item goes back unticked / IT: la voce del menu torna senza spunta
+        return;
+    }
+    if (m_captureWindow == on) return;
+    m_captureWindow = on;
+    Log::info(on ? tr("Capture of the window \"%1\" chosen").arg(m_settings->captureWindowTitle())
+                 : tr("Capture around the aim point chosen"));
+    applyCapture();
+    // EN: choosing the window also turns the capture on; turning the window off leaves the capture as it is.
+    // IT: scegliere la finestra accende anche la cattura; togliere la finestra lascia la cattura com'e'.
+    if (on) applyCaptureActive(true, tr("Screen capture turned on"));
+    emit statusChanged();
 }
 
 void Daemon::setCaptureZoom(int zoom)
@@ -384,6 +406,7 @@ void Daemon::checkCapture()
         if (m_capture->aimMissing(p)) flags |= 1u << (p - 1);
         if (m_aim->duplicate(p)) flags |= 1u << (p + 3);
     }
+    if (m_capture->windowMissing()) flags |= 1u << 8;
     if (flags == m_captureFlags) return;
     m_captureFlags = flags;
     emit statusChanged();

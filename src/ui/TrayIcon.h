@@ -51,6 +51,7 @@ private:
     QMenu *m_menu = nullptr;
     QAction *m_captureAction = nullptr;
     QAction *m_captureActiveAction = nullptr;
+    QAction *m_captureWindowAction = nullptr;
     QMenu *m_zoomMenu = nullptr;
     QActionGroup *m_zoomGroup = nullptr;
     QAction *m_suspendAction = nullptr;

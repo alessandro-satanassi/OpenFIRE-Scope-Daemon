@@ -71,6 +71,9 @@ public:
     void setCaptureMonitor(const QString &name);
     int captureZoom() const;                    // 1..4, default 2
     void setCaptureZoom(int zoom);
+    // EN: exact title of the window captured in window mode, only in the INI (default "Silent Scope - scope").
+    // IT: titolo esatto della finestra catturata in modalita' finestra, solo nell'INI (predefinito "Silent Scope - scope").
+    QString captureWindowTitle() const;
     QVector<LightgunMapEntry> lightgunMap() const;
     void setLightgunMap(const QVector<LightgunMapEntry> &map);
     static QString lightgunMapToText(const QVector<LightgunMapEntry> &map);

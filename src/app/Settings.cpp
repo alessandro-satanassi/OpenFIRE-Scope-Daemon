@@ -31,6 +31,7 @@ const char *kCaptureEnabled  = "capture/enabled";
 const char *kCaptureAuto     = "capture/auto";
 const char *kCaptureMonitor  = "capture/monitor";
 const char *kCaptureZoom     = "capture/zoom";
+const char *kCaptureWindow   = "capture/windowTitle";
 const char *kLightgunMap     = "capture/lightgunMap";
 const char *kDongleVid       = "dongle/vid";
 const char *kDonglePid       = "dongle/pid";
@@ -186,6 +187,12 @@ int Settings::captureZoom() const
 void Settings::setCaptureZoom(int zoom)
 {
     if (zoom >= 1 && zoom <= 4) m_ini.setValue(kCaptureZoom, zoom);
+}
+
+QString Settings::captureWindowTitle() const
+{
+    const QString title = m_ini.value(kCaptureWindow, QString()).toString().trimmed();
+    return title.isEmpty() ? QStringLiteral("Silent Scope - scope") : title;
 }
 
 QVector<LightgunMapEntry> Settings::lightgunMap() const

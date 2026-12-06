@@ -250,6 +250,18 @@
         <source>Capture zoom %1x</source>
         <translation>Zoom della cattura %1x</translation>
     </message>
+    <message>
+        <source>Window &quot;%1&quot; not found: start the game and keep its scope window open</source>
+        <translation>Finestra &quot;%1&quot; non trovata: avvia il gioco e tieni aperta la sua finestra del mirino</translation>
+    </message>
+    <message>
+        <source>Capture of the window &quot;%1&quot; chosen</source>
+        <translation>Scelta la cattura della finestra &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>Capture around the aim point chosen</source>
+        <translation>Scelta la cattura attorno al punto di mira</translation>
+    </message>
 </context>
 <context>
     <name>Discovery</name>
@@ -836,6 +848,42 @@
         <source>Screen capture of %1 (%2×%3)</source>
         <translation>Cattura dello schermo di %1 (%2×%3)</translation>
     </message>
+    <message>
+        <source>Window capture not available: %1. Trying again every 500 ms</source>
+        <translation>Cattura della finestra non disponibile: %1. Si riprova ogni 500 ms</translation>
+    </message>
+    <message>
+        <source>Window capture of &quot;%1&quot;</source>
+        <translation>Cattura della finestra &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>Window capture lost (%1), trying again every 500 ms</source>
+        <translation>Cattura della finestra persa (%1), si riprova ogni 500 ms</translation>
+    </message>
+    <message>
+        <source>Windows Graphics Capture not available (Windows 10 1903 or later is needed)</source>
+        <translation>Windows Graphics Capture non disponibile (serve Windows 10 1903 o successivo)</translation>
+    </message>
+    <message>
+        <source>window &quot;%1&quot; not found</source>
+        <translation>finestra &quot;%1&quot; non trovata</translation>
+    </message>
+    <message>
+        <source>capture of the window not started (%1)</source>
+        <translation>cattura della finestra non avviata (%1)</translation>
+    </message>
+    <message>
+        <source>window closed</source>
+        <translation>finestra chiusa</translation>
+    </message>
+    <message>
+        <source>capture error (%1)</source>
+        <translation>errore di cattura (%1)</translation>
+    </message>
+    <message>
+        <source>window format %1 not supported</source>
+        <translation>formato della finestra %1 non supportato</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialog</name>
@@ -1049,6 +1097,10 @@
         <location line="+50"/>
         <source>Resume</source>
         <translation>Riprendi</translation>
+    </message>
+    <message>
+        <source>Capture the Silent Scope scope window</source>
+        <translation>Cattura la finestra del mirino di Silent Scope</translation>
     </message>
 </context>
 <context>

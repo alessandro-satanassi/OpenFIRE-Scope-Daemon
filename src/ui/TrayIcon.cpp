@@ -44,6 +44,11 @@ TrayIcon::TrayIcon(Daemon *daemon, QObject *parent)
         m_captureActiveAction = m_menu->addAction(tr("Screen capture on"));
         m_captureActiveAction->setCheckable(true);
         connect(m_captureActiveAction, &QAction::triggered, m_daemon, &Daemon::setCaptureActive);
+        // EN: image from the scope window of Silent Scope instead of around the aim point (off at every start).
+        // IT: immagine dalla finestra del mirino di Silent Scope invece che attorno al punto di mira (spenta a ogni avvio).
+        m_captureWindowAction = m_menu->addAction(tr("Capture the Silent Scope scope window"));
+        m_captureWindowAction->setCheckable(true);
+        connect(m_captureWindowAction, &QAction::triggered, m_daemon, &Daemon::setCaptureWindow);
 
         m_zoomMenu = m_menu->addMenu(tr("Zoom"));
         m_zoomGroup = new QActionGroup(this);
@@ -115,6 +120,9 @@ void TrayIcon::refresh()
         m_captureAction->setChecked(s->captureEnabled());
         m_captureActiveAction->setChecked(m_daemon->captureActive());
         m_captureActiveAction->setEnabled(s->captureEnabled() && !s->captureAuto());   // EN: not needed with the automatic start / IT: non serve con l'avvio automatico
+        m_captureWindowAction->setChecked(m_daemon->captureWindow());
+        m_captureWindowAction->setEnabled(s->captureEnabled());
+        m_zoomMenu->setEnabled(!m_daemon->captureWindow());   // EN: the window has its own zoom / IT: la finestra ha il suo ingrandimento
         const int zoom = s->captureZoom();
         for (QAction *a : m_zoomGroup->actions()) a->setChecked(a->data().toInt() == zoom);
     }

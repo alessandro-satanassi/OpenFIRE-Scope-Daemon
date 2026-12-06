@@ -74,6 +74,7 @@ set(PROJECT_SOURCES
     src/capture/CaptureGeometry.cpp
     src/capture/AimInput.h
     src/capture/ScreenCapture.h
+    src/capture/WindowCapture.h
     src/ui/TrayIcon.h
     src/ui/TrayIcon.cpp
     src/ui/MainWindow.h
@@ -88,7 +89,7 @@ set(PROJECT_SOURCES
 # EN: native code of one system only. / IT: codice nativo di un solo sistema.
 if(WIN32)
     list(APPEND PROJECT_SOURCES resources/icon.rc src/serial/NativeSerial_win.cpp src/udp/NativeUdp_win.cpp src/udp/NativeTcp_win.cpp src/video/HiResTimer_win.cpp
-        src/capture/AimInput_win.cpp src/capture/ScreenCapture_win.cpp)
+        src/capture/AimInput_win.cpp src/capture/ScreenCapture_win.cpp src/capture/WindowCapture_win.cpp)
 else()
     list(APPEND PROJECT_SOURCES src/serial/NativeSerial_posix.cpp src/udp/NativeUdp_posix.cpp src/udp/NativeTcp_posix.cpp src/video/HiResTimer_posix.cpp
         src/capture/AimInput_posix.cpp src/capture/ScreenCapture_posix.cpp)
