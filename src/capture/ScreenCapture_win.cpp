@@ -38,6 +38,7 @@
 #include "capture/CaptureGeometry.h"
 #include "capture/WindowCapture.h"
 #include "udp/SlotInput.h"
+#include "video/HiResTimer.h"
 
 namespace {
 constexpr UINT kAcquireTimeoutMs = 8;
@@ -45,7 +46,7 @@ constexpr qint64 kRetryMs = 500;
 constexpr qint64 kReleaseAfterMs = 2000;   // EN: not needed for so long -> released / IT: non serve da tanto -> si rilascia
 constexpr qint64 kCropEveryMs = 16;
 constexpr unsigned long kIdleMs = 20;
-constexpr unsigned long kWindowPollMs = 2;   // EN: window mode, no new image yet / IT: modalita' finestra, ancora nessuna immagine nuova
+constexpr int64_t kWindowPollUs = 2000;   // EN: window mode, no new image yet / IT: modalita' finestra, ancora nessuna immagine nuova
 constexpr int Side = CaptureGeometry::Side;
 
 QString hex(HRESULT hr)
@@ -386,7 +387,8 @@ void ScreenCapture::run()
     std::vector<uint8_t> windowImage(size_t(Side) * Side * 3);
     bool haveWindowImage = false;
     qint64 lastGrab = 0;
-    QString windowError;   // EN: copy of m_windowError, the lock only when it changes / IT: copia di m_windowError, il lock solo quando cambia
+    HiResTimer windowTimer;   // EN: msleep would last a whole tick of the Windows clock (15.6 ms) / IT: msleep durerebbe un intero tick dell'orologio di Windows (15,6 ms)
+    QString shownError;   // EN: copy of m_windowError, the lock only when it changes / IT: copia di m_windowError, il lock solo quando cambia
 
     auto setLive = [this](bool on) {
         for (SlotInput *s : m_slots)
@@ -398,8 +400,8 @@ void ScreenCapture::run()
         for (auto &m : m_aimMissing) m.store(false);
     };
     auto setWindowError = [&](const QString &error) {
-        if (error == windowError) return;
-        windowError = error;
+        if (error == shownError) return;
+        shownError = error;
         QMutexLocker lock(&m_mutex);
         m_windowError = error;
     };
@@ -514,7 +516,7 @@ void ScreenCapture::run()
                     newDesktop[p] = false;
                 }
             }
-            if (!fresh) msleep(kWindowPollMs);
+            if (!fresh) windowTimer.sleepUntil(HiResTimer::nowUs() + kWindowPollUs);
             continue;
         }
 
