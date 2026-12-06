@@ -235,8 +235,7 @@ struct WindowGrabber::Impl {
     SizeInt32 poolSize = { 0, 0 };
     Com<ID3D11Texture2D> staging;
     int stagingSide = 0;
-    std::vector<uint8_t> square;     // EN: centre square, RGB888 / IT: quadrato centrale, RGB888
-    std::vector<uint16_t> columns;   // EN: rows already reduced to 240 columns / IT: righe gia' ridotte a 240 colonne
+    std::vector<uint8_t> square;     // EN: centre square RGB888, only up to 240 / IT: quadrato centrale RGB888, solo fino a 240
 
     void closeAll()
     {
@@ -255,42 +254,56 @@ struct WindowGrabber::Impl {
         poolSize = { 0, 0 };
     }
 
-    // EN: square RGB888 side x side -> 240x240. Up to 240: the bilinear enlargement of the screen capture;
-    //     larger: mean of the source pixels of each output pixel, so nothing flickers when reduced.
-    // IT: quadrato RGB888 lato x lato -> 240x240. Fino a 240: l'ingrandimento bilineare della cattura dello
-    //     schermo; piu' grande: media dei pixel della sorgente di ogni pixel di uscita, cosi' ridotto non sfarfalla.
-    void toRgb240(int side, uint8_t *dst)
+    // EN: square BGRA side x side (rows of pitch bytes) -> RGB888 240x240. Up to 240: the bilinear enlargement of the
+    //     screen capture; larger: mean of the source pixels of each output pixel, so nothing flickers when reduced,
+    //     in one pass over the rows, read in order (about 0.5 ms for a 500 px window).
+    // IT: quadrato BGRA lato x lato (righe da pitch byte) -> RGB888 240x240. Fino a 240: l'ingrandimento bilineare
+    //     della cattura dello schermo; piu' grande: media dei pixel della sorgente di ogni pixel di uscita, cosi'
+    //     ridotto non sfarfalla, in una sola passata sulle righe, lette in ordine (circa 0,5 ms per una finestra da 500 px).
+    void toRgb240(const uint8_t *bgra, size_t pitch, int side, uint8_t *dst)
     {
         if (side <= Side) {
+            square.resize(size_t(side) * side * 3);
+            for (int y = 0; y < side; ++y) {
+                const uint8_t *in = bgra + size_t(y) * pitch;
+                uint8_t *out = square.data() + size_t(y) * side * 3;
+                for (int x = 0; x < side; ++x, in += 4, out += 3) {
+                    out[0] = in[2];
+                    out[1] = in[1];
+                    out[2] = in[0];
+                }
+            }
             CaptureGeometry::scaleTo240(square.data(), side, dst);
             return;
         }
         int edge[Side + 1];
         for (int u = 0; u <= Side; ++u) edge[u] = int(qint64(u) * side / Side);
-        columns.resize(size_t(side) * Side * 3);
-        for (int y = 0; y < side; ++y) {
-            const uint8_t *in = square.data() + size_t(y) * side * 3;
-            uint16_t *out = columns.data() + size_t(y) * Side * 3;
-            for (int u = 0; u < Side; ++u) {
-                const int a = edge[u], b = edge[u + 1], n = b - a;
-                unsigned r = 0, g = 0, bl = 0;
-                for (int x = a; x < b; ++x) {
-                    r += in[x * 3];
-                    g += in[x * 3 + 1];
-                    bl += in[x * 3 + 2];
-                }
-                *out++ = uint16_t((r + unsigned(n) / 2) / unsigned(n));
-                *out++ = uint16_t((g + unsigned(n) / 2) / unsigned(n));
-                *out++ = uint16_t((bl + unsigned(n) / 2) / unsigned(n));
-            }
-        }
+        uint32_t acc[Side * 3];
         for (int v = 0; v < Side; ++v) {
-            const int a = edge[v], b = edge[v + 1], n = b - a;
+            std::memset(acc, 0, sizeof(acc));
+            const int y0 = edge[v], y1 = edge[v + 1];
+            for (int y = y0; y < y1; ++y) {
+                const uint8_t *in = bgra + size_t(y) * pitch;
+                uint32_t *sum = acc;
+                for (int u = 0; u < Side; ++u, sum += 3) {
+                    const int x1 = edge[u + 1];
+                    uint32_t r = 0, g = 0, b = 0;
+                    for (int x = edge[u]; x < x1; ++x) {
+                        const uint8_t *px = in + x * 4;
+                        b += px[0];
+                        g += px[1];
+                        r += px[2];
+                    }
+                    sum[0] += r;
+                    sum[1] += g;
+                    sum[2] += b;
+                }
+            }
             uint8_t *out = dst + size_t(v) * Side * 3;
-            for (int k = 0; k < Side * 3; ++k) {
-                unsigned sum = 0;
-                for (int y = a; y < b; ++y) sum += columns[size_t(y) * Side * 3 + k];
-                out[k] = uint8_t((sum + unsigned(n) / 2) / unsigned(n));
+            const uint32_t rows = uint32_t(y1 - y0);
+            for (int u = 0; u < Side; ++u) {
+                const uint32_t n = rows * uint32_t(edge[u + 1] - edge[u]);
+                for (int c = 0; c < 3; ++c) out[u * 3 + c] = uint8_t((acc[u * 3 + c] + n / 2) / n);
             }
         }
     }
@@ -362,11 +375,28 @@ bool WindowGrabber::open(const QString &title, QString *error)
         return false;
     };
 
+    // EN: first the parts of Windows Graphics Capture: if they fail (e.g. Windows older than 1903) no Direct3D device
+    //     is created at every retry.
+    // IT: prima le parti di Windows Graphics Capture: se falliscono (es. Windows precedente al 1903) nessun dispositivo
+    //     Direct3D si crea a ogni nuovo tentativo.
+    Com<ICapturePoolStatics2> statics;
+    HRESULT hr = activationFactory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool", IID_PoolStatics2, statics.putVoid());
+    if (FAILED(hr)) {
+        *error = QCoreApplication::translate("ScreenCapture", "Windows Graphics Capture not available (Windows 10 1903 or later is needed)");
+        d->closeAll();
+        return false;
+    }
+    Com<ICaptureItemInterop> interop;
+    hr = activationFactory(L"Windows.Graphics.Capture.GraphicsCaptureItem", IID_ItemInterop, interop.putVoid());
+    if (FAILED(hr)) return fail(hr);
+    hr = interop->CreateForWindow(hwnd, IID_Item, d->item.putVoid());
+    if (FAILED(hr)) return fail(hr);
+
     // EN: own device on the default graphics card: Windows Graphics Capture also works across cards.
     // IT: dispositivo proprio sulla scheda video predefinita: Windows Graphics Capture funziona anche tra schede diverse.
     const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels,
-                                   UINT(std::size(levels)), D3D11_SDK_VERSION, d->device.put(), nullptr, d->context.put());
+    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels,
+                           UINT(std::size(levels)), D3D11_SDK_VERSION, d->device.put(), nullptr, d->context.put());
     if (FAILED(hr)) {
         *error = QCoreApplication::translate("ScreenCapture", "Direct3D 11 device not created (%1)").arg(hex(hr));
         d->closeAll();
@@ -379,19 +409,6 @@ bool WindowGrabber::open(const QString &title, QString *error)
     hr = a.createDevice(dxgi.get(), inspectable.put());
     if (FAILED(hr)) return fail(hr);
     hr = inspectable->QueryInterface(IID_RtDevice, d->rtDevice.putVoid());
-    if (FAILED(hr)) return fail(hr);
-
-    Com<ICapturePoolStatics2> statics;
-    hr = activationFactory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool", IID_PoolStatics2, statics.putVoid());
-    if (FAILED(hr)) {
-        *error = QCoreApplication::translate("ScreenCapture", "Windows Graphics Capture not available (Windows 10 1903 or later is needed)");
-        d->closeAll();
-        return false;
-    }
-    Com<ICaptureItemInterop> interop;
-    hr = activationFactory(L"Windows.Graphics.Capture.GraphicsCaptureItem", IID_ItemInterop, interop.putVoid());
-    if (FAILED(hr)) return fail(hr);
-    hr = interop->CreateForWindow(hwnd, IID_Item, d->item.putVoid());
     if (FAILED(hr)) return fail(hr);
     SizeInt32 size = { 0, 0 };
     d->item->get_Size(&size);
@@ -510,7 +527,6 @@ WindowGrabber::Result WindowGrabber::grab(uint8_t *dst, QString *error)
                     return Result::Lost;
                 }
                 d->stagingSide = side;
-                d->square.resize(size_t(side) * side * 3);
             }
             const D3D11_BOX box = { UINT(x0), UINT(y0), 0, UINT(x0 + side), UINT(y0 + side), 1 };
             d->context->CopySubresourceRegion(d->staging.get(), 0, 0, 0, 0, texture.get(), 0, &box);
@@ -521,17 +537,8 @@ WindowGrabber::Result WindowGrabber::grab(uint8_t *dst, QString *error)
                 *error = QCoreApplication::translate("ScreenCapture", "capture error (%1)").arg(hex(hr));
                 return Result::Lost;
             }
-            for (int y = 0; y < side; ++y) {
-                const uint8_t *in = static_cast<const uint8_t *>(mapped.pData) + size_t(y) * mapped.RowPitch;
-                uint8_t *out = d->square.data() + size_t(y) * side * 3;
-                for (int x = 0; x < side; ++x, in += 4, out += 3) {
-                    out[0] = in[2];
-                    out[1] = in[1];
-                    out[2] = in[0];
-                }
-            }
+            d->toRgb240(static_cast<const uint8_t *>(mapped.pData), size_t(mapped.RowPitch), side, dst);
             d->context->Unmap(d->staging.get(), 0);
-            d->toRgb240(side, dst);
             result = Result::Frame;
         }
     }

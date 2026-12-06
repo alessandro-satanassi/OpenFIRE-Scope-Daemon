@@ -46,7 +46,13 @@ constexpr qint64 kRetryMs = 500;
 constexpr qint64 kReleaseAfterMs = 2000;   // EN: not needed for so long -> released / IT: non serve da tanto -> si rilascia
 constexpr qint64 kCropEveryMs = 16;
 constexpr unsigned long kIdleMs = 20;
-constexpr int64_t kWindowPollUs = 2000;   // EN: window mode, no new image yet / IT: modalita' finestra, ancora nessuna immagine nuova
+// EN: window mode: after an image it sleeps until the next grab (16 ms); then it looks every 2 ms, every 10 ms when
+//     the window has sent nothing for 100 ms (still image, pause).
+// IT: modalita' finestra: dopo un'immagine dorme fino alla presa successiva (16 ms); poi guarda ogni 2 ms, ogni 10 ms
+//     quando la finestra non manda niente da 100 ms (immagine ferma, pausa).
+constexpr int64_t kWindowPollUs = 2000;
+constexpr int64_t kWindowStillPollUs = 10000;
+constexpr qint64 kWindowStillMs = 100;
 constexpr int Side = CaptureGeometry::Side;
 
 QString hex(HRESULT hr)
@@ -516,7 +522,11 @@ void ScreenCapture::run()
                     newDesktop[p] = false;
                 }
             }
-            if (!fresh) windowTimer.sleepUntil(HiResTimer::nowUs() + kWindowPollUs);
+            const qint64 since = monotonicMs() - lastGrab;
+            const int64_t waitUs = since < kCropEveryMs   ? (kCropEveryMs - since) * 1000
+                                 : since < kWindowStillMs ? kWindowPollUs
+                                                          : kWindowStillPollUs;
+            windowTimer.sleepUntil(HiResTimer::nowUs() + waitUs);
             continue;
         }
 
