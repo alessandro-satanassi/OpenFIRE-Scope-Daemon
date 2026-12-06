@@ -251,7 +251,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Window &quot;%1&quot; not found: start the game and keep its scope window open</source>
+        <source>Window capture: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -864,7 +864,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>window &quot;%1&quot; not found</source>
+        <source>window &quot;%1&quot; not found: start the game and keep its scope window open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>window &quot;%1&quot; hidden or minimized: show it again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

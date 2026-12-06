@@ -134,6 +134,7 @@ private:
     QTimer *m_captureTimer = nullptr;
     bool m_captureActive = false;   // EN: turned on, off at every start / IT: accesa, spenta a ogni avvio
     bool m_captureWindow = false;   // EN: window mode, off at every start / IT: modalita' finestra, spenta a ogni avvio
+    QString m_windowError;   // EN: window capture error, last seen / IT: errore della cattura della finestra, ultimo visto
     quint32 m_captureFlags = 0;   // EN: aim missing and duplicate lightguns, last seen / IT: mira mancante e lightgun doppie, ultime viste
     QStringList m_warnings;
     QString m_portWarning;   // EN: last port change not applied / IT: ultimo cambio di porte non applicato

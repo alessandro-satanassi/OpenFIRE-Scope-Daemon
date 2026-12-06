@@ -87,7 +87,9 @@ public:
     void setWindowMode(bool on, const QString &title);
     void stopCapture();                 // EN: stops and waits / IT: ferma e aspetta
     bool aimMissing(int player) const;  // EN: in capture without an aim of its own / IT: in cattura senza una mira sua
-    bool windowMissing() const;         // EN: window mode, window not found / IT: modalita' finestra, finestra non trovata
+    // EN: window mode, why the window is not captured (not found, hidden, capture not started); empty if it is.
+    // IT: modalita' finestra, perche' la finestra non si cattura (non trovata, nascosta, cattura non avviata); vuoto se si cattura.
+    QString windowError() const;
 
 protected:
     void run() override;
@@ -104,7 +106,7 @@ private:
     QString m_windowTitle;
     std::atomic<bool> m_stop{ false };
     std::atomic<bool> m_aimMissing[Settings::Players]{};
-    std::atomic<bool> m_windowMissing{ false };
+    QString m_windowError;   // EN: under m_mutex / IT: sotto m_mutex
 };
 
 #endif // OFD_SCREENCAPTURE_H

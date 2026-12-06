@@ -218,8 +218,10 @@ QStringList Daemon::warnings() const
     out << m_udp->warnings();
     for (int p = 1; p <= Settings::Players; ++p)
         if (m_aim->duplicate(p)) out << tr("P%1: two lightguns with the same VID:PID, only the first one aims").arg(p);
-    if (m_captureWindow && captureOn() && m_capture->windowMissing())
-        out << tr("Window \"%1\" not found: start the game and keep its scope window open").arg(m_settings->captureWindowTitle());
+    if (m_captureWindow && captureOn()) {
+        const QString error = m_capture->windowError();
+        if (!error.isEmpty()) out << tr("Window capture: %1").arg(error);
+    }
     if (m_suspended) out.prepend(tr("Suspended: the serial ports are released"));
     return out;
 }
@@ -406,9 +408,10 @@ void Daemon::checkCapture()
         if (m_capture->aimMissing(p)) flags |= 1u << (p - 1);
         if (m_aim->duplicate(p)) flags |= 1u << (p + 3);
     }
-    if (m_capture->windowMissing()) flags |= 1u << 8;
-    if (flags == m_captureFlags) return;
+    const QString windowError = m_capture->windowError();
+    if (flags == m_captureFlags && windowError == m_windowError) return;
     m_captureFlags = flags;
+    m_windowError = windowError;
     emit statusChanged();
 }
 

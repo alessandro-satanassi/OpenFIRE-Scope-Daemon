@@ -225,6 +225,7 @@ HRESULT activationFactory(const wchar_t *className, const GUID &iid, void **out)
 struct WindowGrabber::Impl {
     bool roInit = false;
     HWND hwnd = nullptr;
+    QString title;
     Com<ID3D11Device> device;
     Com<ID3D11DeviceContext> context;
     Com<IRtDevice> rtDevice;
@@ -316,9 +317,22 @@ void WindowGrabber::close()
     d->closeAll();
 }
 
-bool WindowGrabber::open(const QString &title, QString *error, bool *notFound)
+// EN: hidden (e.g. the S key of the game) or minimized: Windows Graphics Capture sends no new images and the
+//     scope would stay still on the last one. Only covered by other windows is fine: it is still captured.
+// IT: nascosta (es. il tasto S del gioco) o ridotta a icona: Windows Graphics Capture non manda immagini nuove e
+//     il mirino resterebbe fermo sull'ultima. Solo coperta da altre finestre va bene: si cattura lo stesso.
+static bool windowShown(HWND hwnd)
 {
-    *notFound = false;
+    return IsWindowVisible(hwnd) && !IsIconic(hwnd);
+}
+
+static QString hiddenError(const QString &title)
+{
+    return QCoreApplication::translate("ScreenCapture", "window \"%1\" hidden or minimized: show it again").arg(title);
+}
+
+bool WindowGrabber::open(const QString &title, QString *error)
+{
     d->closeAll();
     const Api &a = api();
     if (!a.ok()) {
@@ -334,8 +348,11 @@ bool WindowGrabber::open(const QString &title, QString *error, bool *notFound)
     const std::wstring wtitle = title.toStdWString();
     const HWND hwnd = wtitle.empty() ? nullptr : FindWindowW(nullptr, wtitle.c_str());
     if (!hwnd) {
-        *notFound = true;
-        *error = QCoreApplication::translate("ScreenCapture", "window \"%1\" not found").arg(title);
+        *error = QCoreApplication::translate("ScreenCapture", "window \"%1\" not found: start the game and keep its scope window open").arg(title);
+        return false;
+    }
+    if (!windowShown(hwnd)) {
+        *error = hiddenError(title);
         return false;
     }
 
@@ -397,6 +414,7 @@ bool WindowGrabber::open(const QString &title, QString *error, bool *notFound)
     hr = d->session->StartCapture();
     if (FAILED(hr)) return fail(hr);
     d->hwnd = hwnd;
+    d->title = title;
     return true;
 }
 
@@ -408,6 +426,10 @@ WindowGrabber::Result WindowGrabber::grab(uint8_t *dst, QString *error)
     }
     if (!IsWindow(d->hwnd)) {
         *error = QCoreApplication::translate("ScreenCapture", "window closed");
+        return Result::Lost;
+    }
+    if (!windowShown(d->hwnd)) {
+        *error = hiddenError(d->title);
         return Result::Lost;
     }
     // EN: only the newest image counts: the older ones go back to the pool at once.

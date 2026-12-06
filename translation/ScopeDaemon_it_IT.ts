@@ -251,8 +251,8 @@
         <translation>Zoom della cattura %1x</translation>
     </message>
     <message>
-        <source>Window &quot;%1&quot; not found: start the game and keep its scope window open</source>
-        <translation>Finestra &quot;%1&quot; non trovata: avvia il gioco e tieni aperta la sua finestra del mirino</translation>
+        <source>Window capture: %1</source>
+        <translation>Cattura della finestra: %1</translation>
     </message>
     <message>
         <source>Capture of the window &quot;%1&quot; chosen</source>
@@ -865,8 +865,12 @@
         <translation>Windows Graphics Capture non disponibile (serve Windows 10 1903 o successivo)</translation>
     </message>
     <message>
-        <source>window &quot;%1&quot; not found</source>
-        <translation>finestra &quot;%1&quot; non trovata</translation>
+        <source>window &quot;%1&quot; not found: start the game and keep its scope window open</source>
+        <translation>finestra &quot;%1&quot; non trovata: avvia il gioco e tieni aperta la sua finestra del mirino</translation>
+    </message>
+    <message>
+        <source>window &quot;%1&quot; hidden or minimized: show it again</source>
+        <translation>finestra &quot;%1&quot; nascosta o ridotta a icona: mostrala di nuovo</translation>
     </message>
     <message>
         <source>capture of the window not started (%1)</source>

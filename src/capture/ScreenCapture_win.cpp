@@ -362,9 +362,10 @@ bool ScreenCapture::aimMissing(int player) const
     return m_aimMissing[player - 1].load();
 }
 
-bool ScreenCapture::windowMissing() const
+QString ScreenCapture::windowError() const
 {
-    return m_windowMissing.load();
+    QMutexLocker lock(&m_mutex);
+    return m_windowError;
 }
 
 void ScreenCapture::run()
@@ -385,6 +386,7 @@ void ScreenCapture::run()
     std::vector<uint8_t> windowImage(size_t(Side) * Side * 3);
     bool haveWindowImage = false;
     qint64 lastGrab = 0;
+    QString windowError;   // EN: copy of m_windowError, the lock only when it changes / IT: copia di m_windowError, il lock solo quando cambia
 
     auto setLive = [this](bool on) {
         for (SlotInput *s : m_slots)
@@ -395,11 +397,17 @@ void ScreenCapture::run()
         d.reset();
         for (auto &m : m_aimMissing) m.store(false);
     };
+    auto setWindowError = [&](const QString &error) {
+        if (error == windowError) return;
+        windowError = error;
+        QMutexLocker lock(&m_mutex);
+        m_windowError = error;
+    };
     auto releaseWindow = [&]() {
         setLive(false);
         window.close();
         haveWindowImage = false;
-        m_windowMissing.store(false);
+        setWindowError({});
     };
     auto lost = [&](const QString &why, qint64 now) {
         Log::warn(tr("Screen capture lost (%1), trying again every 500 ms").arg(why));
@@ -425,7 +433,7 @@ void ScreenCapture::run()
             windowMode = m_window;
             title = m_windowTitle;
         }
-        if (!windowMode) m_windowMissing.store(false);
+        if (!windowMode) setWindowError({});
         const qint64 now = monotonicMs();
         bool wanted[Settings::Players] = {};
         int wantedCount = 0;
@@ -444,7 +452,7 @@ void ScreenCapture::run()
             releaseWindow();
         if (!needed) {
             for (auto &m : m_aimMissing) m.store(false);
-            m_windowMissing.store(false);
+            setWindowError({});
             msleep(kIdleMs);
             continue;
         }
@@ -459,16 +467,15 @@ void ScreenCapture::run()
                     continue;
                 }
                 QString error;
-                bool notFound = false;
-                if (!window.open(title, &error, &notFound)) {
-                    m_windowMissing.store(notFound);
+                if (!window.open(title, &error)) {
+                    setWindowError(error);
                     if (error != lastError) Log::warn(tr("Window capture not available: %1. Trying again every 500 ms").arg(error));
                     lastError = error;
                     retryAt = now + kRetryMs;
                     msleep(kIdleMs);
                     continue;
                 }
-                m_windowMissing.store(false);
+                setWindowError({});
                 Log::info(tr("Window capture of \"%1\"").arg(title));
                 lastError.clear();
                 openedTitle = title;
@@ -484,6 +491,7 @@ void ScreenCapture::run()
                 if (r == WindowGrabber::Result::Lost) {
                     Log::warn(tr("Window capture lost (%1), trying again every 500 ms").arg(error));
                     releaseWindow();
+                    setWindowError(error);
                     lastError.clear();
                     retryAt = t + kRetryMs;
                     continue;

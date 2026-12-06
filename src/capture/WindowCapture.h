@@ -50,9 +50,9 @@ public:
     WindowGrabber(const WindowGrabber &) = delete;
     WindowGrabber &operator=(const WindowGrabber &) = delete;
 
-    // EN: false: error says why; notFound = no window with this title.
-    // IT: false: error dice perche'; notFound = nessuna finestra con questo titolo.
-    bool open(const QString &title, QString *error, bool *notFound);
+    // EN: false: error says why (window not found, hidden or minimized, capture not started).
+    // IT: false: error dice perche' (finestra non trovata, nascosta o ridotta a icona, cattura non avviata).
+    bool open(const QString &title, QString *error);
     void close();
     bool isOpen() const;
 

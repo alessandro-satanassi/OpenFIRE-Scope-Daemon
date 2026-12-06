@@ -68,9 +68,9 @@ bool ScreenCapture::aimMissing(int) const
     return false;
 }
 
-bool ScreenCapture::windowMissing() const
+QString ScreenCapture::windowError() const
 {
-    return false;
+    return {};
 }
 
 void ScreenCapture::run()
