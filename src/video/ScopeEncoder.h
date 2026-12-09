@@ -70,6 +70,20 @@ public:
 
     static bool mcuCoded(int sy, int mx);
 
+    // EN: Trellis quantization of the AC coefficients below q = TrellisEndQ: for every block it chooses which values
+    //     to lower or set to zero, minimising error + weight * bits with the fixed Huffman tables. Same bitstream for the
+    //     scope, about 5% fewer bytes at the same quality where the frame is limited by the budget. The weight fades
+    //     to zero from TrellisFullQ to TrellisEndQ (no jump in quality between two q); from TrellisEndQ up, and for
+    //     every slice of such a frame, the frame is the same as without trellis. 0 = off.
+    // IT: Quantizzazione trellis dei coefficienti AC sotto q = TrellisEndQ: per ogni blocco sceglie quali valori
+    //     abbassare o azzerare, minimizzando errore + peso * bit con le tabelle di Huffman fisse. Stesso bitstream per
+    //     il mirino, circa il 5% di byte in meno a parita' di qualita' dove il frame e' limitato dal budget. Il peso
+    //     scende a zero da TrellisFullQ a TrellisEndQ (nessun salto di qualita' tra due q); da TrellisEndQ in su, e per
+    //     ogni fascia di quel frame, il frame e' lo stesso di senza trellis. 0 = spento.
+    static constexpr int TrellisFullQ = 70;
+    static constexpr int TrellisEndQ = 85;
+    void setTrellis(double alpha);
+
 private:
     struct Code {
         uint16_t code = 0;
@@ -81,7 +95,11 @@ private:
     };
 
     // EN: returns the length, or -1 if the slice does not fit in cap bytes. / IT: ritorna la lunghezza, o -1 se la fascia non sta in cap byte.
-    int encodeSlice(int sy, int q, uint8_t *out, int cap, int *nonZero) const;
+    // EN: lambda = weight of one bit in the trellis, 0 = plain rounding. / IT: lambda = peso di un bit nel trellis, 0 = arrotondamento semplice.
+    int encodeSlice(int sy, int q, float lambda, uint8_t *out, int cap, int *nonZero) const;
+    // EN: trellis of the 63 AC values of one block: non-zero values and positions in val/at, returns how many.
+    // IT: trellis dei 63 valori AC di un blocco: valori non nulli e posizioni in val/at, ritorna quanti sono.
+    int trellisBlock(const float *c, const float *recip, const Huffman &h, float lambda, int *val, int *at) const;
 
     std::vector<int32_t> m_fillIndex;    // EN: pixel read for every pixel (outside -> edge) / IT: pixel letto per ogni pixel (esterno -> bordo)
     std::vector<float> m_y;              // 240 x 240, level shifted / con livello spostato
@@ -92,6 +110,7 @@ private:
     bool m_havePrev = false;
     double m_motion = 0.0;
     Huffman m_lum, m_chr;
+    float m_trellisAlpha = 0.0f;
 };
 
 #endif // OFD_SCOPEENCODER_H

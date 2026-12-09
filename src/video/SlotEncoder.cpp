@@ -86,6 +86,7 @@ void SlotEncoder::run()
     DongleLink *const link = m_link;
     HiResTimer timer;
     ScopeEncoder encoder;
+    encoder.setTrellis(config.trellisAlpha);
     RateControl rate(config);
     auto bufferA = std::make_unique<ScopeEncodeResult>();
     auto bufferB = std::make_unique<ScopeEncodeResult>();

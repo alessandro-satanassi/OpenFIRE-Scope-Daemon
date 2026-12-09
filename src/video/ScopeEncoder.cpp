@@ -321,10 +321,11 @@ void ScopeEncoder::analyze(const uint8_t *rgb)
     }
 }
 
-int ScopeEncoder::encodeSlice(int sy, int q, uint8_t *out, int cap, int *nonZero) const
+int ScopeEncoder::encodeSlice(int sy, int q, float lambda, uint8_t *out, int cap, int *nonZero) const
 {
     const float *recipLum = g_quantLum[q - 1];
     const float *recipChr = g_quantChr[q - 1];
+    const bool trellis = lambda > 0.0f;
 
     // EN: the bit writer stays in local variables (writing through a uint8_t pointer would otherwise force them
     //     back to memory at every byte); 32 bits are written at a time. After a flush at most 31 bits wait, and
@@ -371,11 +372,15 @@ int ScopeEncoder::encodeSlice(int sy, int q, uint8_t *out, int cap, int *nonZero
         int at[64];
         int n = 0;
         const int dc = quantize(c[0], recip[0]);
-        for (int k = 1; k < 64; ++k) {
-            const int v = quantize(c[k], recip[k]);
-            val[n] = v;
-            at[n] = k;
-            n += (v != 0);
+        if (trellis) {
+            n = trellisBlock(c, recip, h, lambda, val, at);
+        } else {
+            for (int k = 1; k < 64; ++k) {
+                const int v = quantize(c[k], recip[k]);
+                val[n] = v;
+                at[n] = k;
+                n += (v != 0);
+            }
         }
         nz += n + (dc != 0);
 
@@ -419,9 +424,110 @@ int ScopeEncoder::encodeSlice(int sy, int q, uint8_t *out, int cap, int *nonZero
     return pos;
 }
 
+void ScopeEncoder::setTrellis(double alpha)
+{
+    m_trellisAlpha = float(std::clamp(alpha, 0.0, 1.0));
+}
+
+// EN: Orthonormal DCT: the error of the coefficients is the error of the pixels. For every AC position the candidates
+//     are 0, the rounded value r and r - 1. cost[i] = best error + lambda * bits up to position i with i the last
+//     non-zero value; the run of zeros before it costs its ZRL codes and the run/size code. At the end the EOB.
+// IT: DCT ortonormale: l'errore dei coefficienti e' l'errore dei pixel. Per ogni posizione AC i candidati sono 0, il
+//     valore arrotondato r e r - 1. cost[i] = miglior errore + lambda * bit fino alla posizione i con i ultimo valore
+//     non nullo; la serie di zeri prima costa i suoi codici ZRL e il codice serie/misura. Alla fine l'EOB.
+int ScopeEncoder::trellisBlock(const float *c, const float *recip, const Huffman &h, float lambda, int *val, int *at) const
+{
+    int cand[64][2];
+    float candErr[64][2];
+    int candCount[64];
+    float zeroSum[65];   // EN: zeroSum[k] = error of positions 1..k-1 all zero / IT: errore delle posizioni 1..k-1 tutte a zero
+    zeroSum[0] = 0.0f;
+    zeroSum[1] = 0.0f;
+    for (int k = 1; k < 64; ++k) {
+        const float a = std::fabs(c[k]);
+        const float stepK = 1.0f / recip[k];
+        const int r = std::min(int(a * recip[k] + 0.5f), MaxCoef);
+        candCount[k] = 0;
+        for (int v = r; v >= 1 && v >= r - 1; --v) {
+            const float e = a - float(v) * stepK;
+            cand[k][candCount[k]] = v;
+            candErr[k][candCount[k]] = e * e;
+            ++candCount[k];
+        }
+        zeroSum[k + 1] = zeroSum[k] + c[k] * c[k];
+    }
+
+    float cost[64];
+    int from[64], pick[64];
+    int open[64];   // EN: 0 and the positions that can be non-zero / IT: 0 e le posizioni che possono essere non nulle
+    int nOpen = 0;
+    cost[0] = 0.0f;
+    open[nOpen++] = 0;
+    const float zrlBits = float(h.ac[0xF0].len);
+    for (int i = 1; i < 64; ++i) {
+        if (candCount[i] == 0) continue;
+        float best = 3.0e38f;
+        int bestFrom = 0, bestPick = 0;
+        for (int t = 0; t < nOpen; ++t) {
+            const int j = open[t];
+            const int run = i - j - 1;
+            const float base = cost[j] + (zeroSum[i] - zeroSum[j + 1]) + lambda * zrlBits * float(run >> 4);
+            const int runCode = (run & 15) << 4;
+            for (int e = 0; e < candCount[i]; ++e) {
+                const int s = category(cand[i][e]);
+                const float total = base + candErr[i][e] + lambda * float(h.ac[runCode | s].len + s);
+                if (total < best) {
+                    best = total;
+                    bestFrom = j;
+                    bestPick = e;
+                }
+            }
+        }
+        cost[i] = best;
+        from[i] = bestFrom;
+        pick[i] = bestPick;
+        open[nOpen++] = i;
+    }
+
+    float bestEnd = 3.0e38f;
+    int last = 0;
+    const float eobBits = float(h.ac[0x00].len);
+    for (int t = 0; t < nOpen; ++t) {
+        const int j = open[t];
+        const float total = cost[j] + (zeroSum[64] - zeroSum[j + 1]) + (j == 63 ? 0.0f : lambda * eobBits);
+        if (total < bestEnd) {
+            bestEnd = total;
+            last = j;
+        }
+    }
+
+    int n = 0;
+    for (int i = last; i > 0; i = from[i]) ++n;
+    int k = n;
+    for (int i = last; i > 0; i = from[i]) {
+        --k;
+        const int v = cand[i][pick[i]];
+        val[k] = c[i] < 0.0f ? -v : v;
+        at[k] = i;
+    }
+    return n;
+}
+
 void ScopeEncoder::encode(int q, ScopeEncodeResult *out) const
 {
     q = std::clamp(q, 1, 100);
+    // EN: Trellis weight of one bit, from the q of the frame: alpha * (16 * IJG scale)^2 (the square of a typical step
+    //     of the tables), faded to zero from TrellisFullQ to TrellisEndQ. A slice that must go down for the 1,400 bytes
+    //     keeps the weight of its frame: from TrellisEndQ up the whole frame is plain rounding.
+    // IT: Peso di un bit nel trellis, dal q del frame: alpha * (16 * scala IJG)^2 (il quadrato di un passo tipico delle
+    //     tabelle), sfumato a zero da TrellisFullQ a TrellisEndQ. Una fascia che deve scendere per i 1.400 byte tiene
+    //     il peso del suo frame: da TrellisEndQ in su l'intero frame e' arrotondamento semplice.
+    float lambda = 0.0f;
+    if (m_trellisAlpha > 0.0f && q < TrellisEndQ) {
+        const float step = 0.16f * float(q < 50 ? 5000 / q : 200 - 2 * q);
+        const float fade = std::min(1.0f, float(TrellisEndQ - q) / float(TrellisEndQ - TrellisFullQ));
+        lambda = m_trellisAlpha * step * step * fade;
+    }
     out->ok = true;
     out->q = q;
     out->bytes = 0;
@@ -429,11 +535,11 @@ void ScopeEncoder::encode(int q, ScopeEncodeResult *out) const
     for (int sy = 0; sy < Strips; ++sy) {
         int sq = q;
         int nz = 0;
-        int len = encodeSlice(sy, sq, out->data[sy], OF_VIDEO_MAX_DATA, &nz);
+        int len = encodeSlice(sy, sq, lambda, out->data[sy], OF_VIDEO_MAX_DATA, &nz);
         // EN: slice over 1,400 bytes: only its q goes down. / IT: fascia oltre 1.400 byte: si abbassa solo il suo q.
         while (len < 0 && sq > 1) {
             sq = std::max(1, std::min(sq - 1, sq * 85 / 100));
-            len = encodeSlice(sy, sq, out->data[sy], OF_VIDEO_MAX_DATA, &nz);
+            len = encodeSlice(sy, sq, lambda, out->data[sy], OF_VIDEO_MAX_DATA, &nz);
         }
         if (len < 0) {
             out->ok = false;

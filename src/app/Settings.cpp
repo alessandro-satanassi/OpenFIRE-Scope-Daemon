@@ -69,6 +69,7 @@ const EncoderKey kEncoderDoubles[] = {
     { "encoder/cpi", &EncoderConfig::cpi },
     { "encoder/dmaWaitMs", &EncoderConfig::dmaWaitMs },
     { "encoder/maxCycleMs", &EncoderConfig::maxCycleMs },
+    { "encoder/trellisAlpha", &EncoderConfig::trellisAlpha },
 };
 struct EncoderIntKey {
     const char *key;
@@ -304,6 +305,7 @@ EncoderConfig Settings::encoderConfig() const
     c.qHigh = qBound(c.qLow, c.qHigh, 100);
     if (c.cpi <= 0.0) c.cpi = defaults.cpi;
     if (c.maxCycleMs <= 0.0) c.maxCycleMs = defaults.maxCycleMs;
+    c.trellisAlpha = qBound(0.0, c.trellisAlpha, 1.0);
     return c;
 }
 

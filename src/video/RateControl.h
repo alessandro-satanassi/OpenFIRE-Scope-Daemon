@@ -37,6 +37,7 @@ struct EncoderConfig {
     double cpi = 1.5;
     double dmaWaitMs = 2.0;
     double maxCycleMs = 33.0;      // EN: over this the q goes down / IT: oltre questo si abbassa q
+    double trellisAlpha = 0.06;    // EN: trellis quantization below q 85, 0 = off / IT: quantizzazione trellis sotto q 85, 0 = spenta
 };
 
 // EN: Frequency, budget and q of the frames of one slot ("Frequenza, budget e capacita' USB" of the plan).
