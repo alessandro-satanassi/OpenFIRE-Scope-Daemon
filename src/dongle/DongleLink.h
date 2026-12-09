@@ -97,7 +97,10 @@ private:
     bool startFrame(const EncodedFramePtr &frame, qint64 now);
     void writeFrame(const QByteArray &frame, Writing kind, qint64 now);
     void updateCredit(qint64 now);
-    void usbCongestion(qint64 now, double cut = 0.8);   // EN: C * cut / IT: C * cut
+    void measureWindow(qint64 now, double busy);   // EN: C from the measured USB speed, see kRateToC / IT: C dalla velocita' USB misurata, vedi kRateToC
+    void setCapacity(double kBs, const QString &reason);
+    void usbCongestion(qint64 now, const QString &reason, double cut = 0.8);   // EN: C * cut, reason in the log / IT: C * cut, motivo nel registro
+    void cutCapacity(qint64 now, double cut);
 
     const QString m_location;
     const QThread::Priority m_priority;
@@ -138,20 +141,26 @@ private:
     double m_credit = 0.0;
     qint64 m_creditMs = 0;
     std::atomic<double> m_capacity{ DefaultCapacityKBs };
-    double m_capacityTop = DefaultCapacityKBs;   // EN: value of the test, or DefaultCapacityKBs; above it C goes on up only while the USB has room / IT: valore della prova, o DefaultCapacityKBs; sopra C continua a salire solo mentre la USB ha spazio
+    double m_capacityTop = DefaultCapacityKBs;   // EN: value of the test, or DefaultCapacityKBs; sets the lowest C / IT: valore della prova, o DefaultCapacityKBs; fissa il C minimo
     bool m_capacityMeasured = false;  // EN: m_capacityTop comes from the test / IT: m_capacityTop viene dalla prova
-    qint64 m_probeWaitMs = 5000;      // EN: wait without congestion before going up above the test / IT: attesa senza congestione prima di salire sopra la prova
-    bool m_probeOk = false;           // EN: last second: frames full and USB with room / IT: ultimo secondo: frame pieni e USB con spazio
-    bool m_probeFast = false;         // EN: last second: USB busy less than 60% / IT: ultimo secondo: USB occupata meno del 60%
-    int m_fastRaiseWindows = 0;      // EN: consecutive windows with demand and headroom / IT: finestre consecutive con domanda e margine
+    qint64 m_probeWaitMs = 1000;      // EN: between two rises above m_heldC / IT: tra due salite sopra m_heldC
+    double m_heldC = DefaultCapacityKBs;   // EN: highest C that held (no saturation, full frames) in the last 30 s / IT: C piu' alto che ha tenuto (senza saturazione, frame pieni) negli ultimi 30 s
+    qint64 m_heldMs = 0;
+    bool m_probing = false;           // EN: the last rise went above m_heldC / IT: l'ultima salita e' andata sopra m_heldC
+    double m_beforeRise = DefaultCapacityKBs;   // EN: C before the last rise / IT: C prima dell'ultima salita
+    qint64 m_lastRiseMs = -1000000;
+    qint64 m_lastFailedRiseMs = -1000000;
+    double m_satRate = 0.0;           // EN: USB speed at the last saturation / IT: velocita' USB all'ultima saturazione
+    qint64 m_satMs = -1000000;
     qint64 m_winStartMs = 0;          // EN: window of one second / IT: finestra di un secondo
-    double m_winBusyMs = 0.0;         // EN: time spent writing in the window / IT: tempo passato a scrivere nella finestra
+    double m_winBusyMs = 0.0;         // EN: time spent writing video in the window / IT: tempo passato a scrivere video nella finestra
+    double m_winBytes = 0.0;          // EN: video bytes written in that time / IT: byte video scritti in quel tempo
     int m_winFrames = 0;              // EN: frames sent whole in the window / IT: frame inviati interi nella finestra
+    int m_winNew = 0;                 // EN: of which new (not resends) / IT: di cui nuovi (non reinvii)
     int m_winFull = 0;                // EN: of which filling their USB budget / IT: di cui che riempiono il loro budget USB
     qint64 m_lastCongestionMs = -1000000;
     qint64 m_lastDecreaseMs = -1000000;
     double m_lastCut = 1.0;           // EN: cut of the last decrease / IT: taglio dell'ultimo calo
-    qint64 m_lastRaiseMs = 0;
     bool m_haveStat = false;
     quint32 m_lastDrop = 0, m_lastQfull = 0;
     qint64 m_radioBoostAfterMs = 0;

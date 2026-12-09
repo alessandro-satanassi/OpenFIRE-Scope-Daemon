@@ -5,6 +5,7 @@
 #include <QtMath>
 
 #include "OpenFIRE_Scope_Protocol.h"
+#include "app/Log.h"
 #include "dongle/UsbFrame.h"
 
 namespace {
@@ -21,42 +22,60 @@ constexpr double kCreditCapBytes = 30000;  // EN: 2 frames of the 30 fps profile
 constexpr int kResendAfterMs = 100;
 constexpr int kPauseEveryMs = 200;
 constexpr double kMinCapacityKBs = 50.0;   // EN: allow slow periods even after a fast USB test / IT: consente periodi lenti anche dopo una prova USB veloce
-constexpr int kDecreaseEveryMs = 500;      // EN: C goes down at most once every 500 ms / IT: C scende al massimo una volta ogni 500 ms
-constexpr int kRaiseAfterMs = 5000;        // EN: 5 s without USB congestion, then +5% per second / IT: 5 s senza congestione USB, poi +5% al secondo
 constexpr int kRadioBoostHoldMs = 2000;    // EN: keep the base video rate after radio queue pressure / IT: resta alla frequenza base dopo uno scarto o una coda radio piena
-// EN: Gradual recovery above the test: C goes up by 10% per second with USB busy less than 60% of the time, then
-//     by 3%, at most to 1000 KB/s (USB Full Speed), only while the frames fill their USB budget and the USB is busy
-//     less than 85% of the time. Busy at least 95% of the time is USB congestion. Between 85% and 95% C stays
-//     as it is (hysteresis). Every USB congestion above
-//     the test doubles the wait before going up again (5 s, 10 s ... 60 s); 60 s without congestion bring it back to 5 s.
-// IT: Risalita graduale sopra la prova: C sale del 10% al secondo finche' la USB e' occupata meno del 60% del
-//     tempo, poi del 3%, al massimo fino a 1000 KB/s (USB Full Speed), solo mentre i frame riempiono il loro budget USB
-//     e la USB e' occupata meno dell'85% del tempo. Occupata almeno il 95% del tempo e' congestione USB.
-//     Tra 85% e 95% C resta com'e' (isteresi). Ogni congestione USB
-//     sopra la prova raddoppia l'attesa prima di risalire (5 s, 10 s ... 60 s); 60 s senza congestione la riportano a 5 s.
-constexpr double kMaxCapacityKBs = 1000.0;
-constexpr double kProbeFastRate = 0.10;    // EN: per second / IT: al secondo
-constexpr double kProbeRate = 0.03;        // EN: per second / IT: al secondo
-constexpr double kProbeFastBusy = 0.60;
-constexpr double kFastRaiseFactor = 1.25;
-constexpr double kFastRaiseMinBusyMs = 50.0;  // EN: ignore short writes that may only fill a driver buffer / IT: ignora scritture brevi che possono solo riempire il buffer del driver
-constexpr int kFastRaiseWindows = 2;
-constexpr int kFastRaiseQuietMs = 2000;
-constexpr double kProbeBusyBelow = 0.85;
+// EN: C follows the measured USB speed, down and up. Every second R = video bytes written / time spent writing them
+//     (KB/s = bytes/ms): the speed of the USB while it writes, not how much was sent. C = 1.15 * R keeps the USB busy 92%
+//     of the time with frames that fill their budget (0.8 * C): kRateToC = kTargetBusy / kCreditShare.
+//     - Down: USB busy at least 95% (saturated): C = 1.15 * R at once, in one step.
+//     - Hold: busy between 85% and 95% (hysteresis).
+//     - Up: busy under 85%, frames that fill their budget (new frames, not resends) and 1 s without congestion:
+//       C goes towards 1.15 * R, at most x1.5 per second and at most as far as the busy time allows (0.92 / busy).
+//       Up to the highest C that held in the last 30 s the rise is free (e.g. back up after a dip to 70 KB/s).
+//       Above it the rise is free too, until a rise fails: it ends in saturation within 2 s with the USB at the
+//       speed it had before (the rise was too much, not a dip of the USB). Then rises above it go by x1.2, one every
+//       m_probeWaitMs, which doubles at every failed rise (2, 4 ... 15 s); a rise that holds 2 s, or 30 s without
+//       failed rises, bring back the free rise.
+//     - For 30 s after a saturation the rises stop at 1.05 * 1.15 * the speed measured then, the real one: with the
+//       USB less busy R reads up to 10-15% higher (e.g. 330 against 290) and C would go back into saturation at the next
+//       heavy scene. Not when R is at least 25% higher: then the USB really got faster (e.g. back up after a dip).
+// IT: C segue la velocita' USB misurata, in discesa e in salita. Ogni secondo R = byte video scritti / tempo passato a
+//     scriverli (KB/s = byte/ms): la velocita' della USB mentre scrive, non quanto si e' inviato. C = 1,15 * R tiene la USB
+//     occupata il 92% del tempo con frame che riempiono il loro budget (0,8 * C): kRateToC = kTargetBusy / kCreditShare.
+//     - Discesa: USB occupata almeno il 95% (satura): C = 1,15 * R subito, in un passo.
+//     - Fermo: occupazione tra 85% e 95% (isteresi).
+//     - Salita: occupazione sotto l'85%, frame che riempiono il loro budget (frame nuovi, non reinvii) e 1 s senza
+//       congestione: C va verso 1,15 * R, al massimo x1,5 al secondo e al massimo quanto permette l'occupazione (0,92 / busy).
+//       Fino al C piu' alto che ha tenuto negli ultimi 30 s la salita e' libera (es. risalita dopo un calo a 70 KB/s).
+//       Anche sopra la salita e' libera, finche' una salita non fallisce: finisce in saturazione entro 2 s con la USB
+//       alla velocita' di prima (salita eccessiva, non un calo della USB). Da li' sopra si sale di x1,2, uno ogni
+//       m_probeWaitMs, che raddoppia a ogni salita fallita (2, 4 ... 15 s); una salita che tiene 2 s, o 30 s senza
+//       salite fallite, riportano la salita libera.
+//     - Per 30 s dopo una saturazione le salite si fermano a 1,05 * 1,15 * la velocita' misurata allora, quella reale: con
+//       la USB meno occupata R risulta fino al 10-15% piu' alta (es. 330 contro 290) e C tornerebbe in saturazione alla
+//       scena pesante successiva. Non se R e' almeno il 25% piu' alta: allora la USB e' davvero piu' veloce (es. risalita dopo un calo).
+constexpr double kMaxCapacityKBs = 1000.0;  // EN: USB Full Speed / IT: USB Full Speed
 constexpr double kSaturatedBusy = 0.95;
-// EN: USB busy at least 95%: C goes down enough to bring the busy time back to 90%,
-//     the middle of the band where C stays, at most by 20% like the other congestions. E.g. 98.8% busy: -9% and not -20%.
-//     The frames take 0.8 * C, so the busy time follows C.
-// IT: USB occupata almeno il 95%: C scende quanto basta per riportare l'occupazione al
-//     90%, a meta' della fascia in cui C resta, al massimo del 20% come le altre congestioni. Per esempio 98,8%: -9% e non
-//     -20%. I frame prendono 0,8 * C, quindi l'occupazione segue C.
-constexpr double kTargetBusy = 0.90;
-constexpr double kCongestionCut = 0.8;     // EN: C * 0.8 at a congestion / IT: C * 0,8 a una congestione
+constexpr double kRiseBusyBelow = 0.85;
+constexpr double kTargetBusy = 0.92;
+constexpr double kRateToC = kTargetBusy / kCreditShare;   // EN: 1.15 / IT: 1,15
+constexpr double kMaxRiseStep = 1.5;        // EN: per window, up to m_heldC / IT: per finestra, fino a m_heldC
+constexpr double kProbeStep = 1.2;          // EN: per rise above m_heldC / IT: per salita sopra m_heldC
+constexpr double kMinRise = 1.02;           // EN: smaller rises are not worth it / IT: salite minori non valgono la pena
+constexpr double kMinWindowBusyMs = 50.0;   // EN: less writing time: R is not measured / IT: meno tempo di scrittura: R non si misura
+constexpr int kRiseQuietMs = 1000;          // EN: after a congestion / IT: dopo una congestione
+constexpr int kHeldMemoryMs = 30000;
+constexpr int kRiseCheckMs = 2000;          // EN: saturation this soon after a rise: the rise is judged / IT: saturazione cosi' presto dopo una salita: si giudica la salita
+constexpr double kSameSpeed = 0.9;          // EN: R at saturation at least 90% of the speed before the rise / IT: R in saturazione almeno il 90% della velocita' prima della salita
+constexpr int kProbeWaitMinMs = 1000;
+constexpr int kProbeWaitMaxMs = 15000;
+constexpr int kProbeForgetMs = 30000;
+constexpr int kSatMemoryMs = 30000;        // EN: how long the speed of the last saturation limits the rises / IT: per quanto la velocita' dell'ultima saturazione limita le salite
+constexpr double kClearlyFaster = 1.25;     // EN: R this much above it: the USB really got faster / IT: R tanto sopra: la USB e' davvero piu' veloce
+constexpr double kSatHeadroom = 1.05;
+constexpr int kDecreaseEveryMs = 500;      // EN: a slow write cuts C at most once every 500 ms / IT: una scrittura lenta taglia C al massimo una volta ogni 500 ms
 constexpr double kFullFrame = 0.85;        // EN: share of the USB budget of its frame / IT: quota del budget USB del suo frame
 constexpr int kBusyWindowMs = 1000;
 constexpr int kBusyWindowFrames = 5;       // EN: fewer frames in the window: no judgement / IT: meno frame nella finestra: nessun giudizio
-constexpr int kProbeWaitMaxMs = 60000;
-constexpr int kProbeForgetMs = 60000;
 } // namespace
 
 DongleLink::DongleLink(const QString &location, QThread::Priority priority, QObject *parent)
@@ -218,13 +237,15 @@ void DongleLink::run()
         if (ev.writeFinished) {
             if (m_writing == Writing::Video) {
                 m_winBusyMs += double(now - m_writeStartMs);
+                m_winBytes += double(m_txBytes);
                 // EN: congestion: the frame written later by more than one frame time than at C (KB/s = bytes/ms):
                 //     a frame bigger than usual takes longer without being a congestion.
                 // IT: congestione: il frame scritto in ritardo di piu' del tempo di un frame rispetto a C (KB/s = byte/ms):
                 //     un frame piu' grande del solito dura di piu' senza essere una congestione.
                 const double fps = m_txFrame ? m_txFrame->fps : 30.0;
                 const double atCapacityMs = double(m_txBytes) / qMax(1.0, m_capacity.load());
-                if (double(now - m_writeStartMs) > atCapacityMs + 1000.0 / qMax(1.0, fps)) usbCongestion(now);
+                if (double(now - m_writeStartMs) > atCapacityMs + 1000.0 / qMax(1.0, fps))
+                    usbCongestion(now, QStringLiteral("write of %1 bytes took %2 ms").arg(m_txBytes).arg(now - m_writeStartMs));
             }
             if (m_writing == Writing::Video && m_lastSliceWriting) {
                 ++m_framesSent;
@@ -232,6 +253,7 @@ void DongleLink::run()
                 // EN: frame that fills its USB budget (0.8 * C / fps, as the encoder computes it).
                 // IT: frame che riempie il suo budget USB (0,8 * C / fps, come lo calcola l'encoder).
                 ++m_winFrames;
+                if (m_txFrame != m_lastSent) ++m_winNew;   // EN: a resend is the same frame again / IT: un reinvio e' di nuovo lo stesso frame
                 const double frameFps = m_txFrame ? qMax(1.0, m_txFrame->fps) : 30.0;
                 if (double(m_txBytes) >= kFullFrame * kCreditShare * m_capacity.load() * 1000.0 / frameFps) ++m_winFull;
                 m_qSum += quint64(m_txQSum);
@@ -344,61 +366,102 @@ void DongleLink::writeFrame(const QByteArray &frame, Writing kind, qint64 now)
 
 void DongleLink::updateCredit(qint64 now)
 {
-    bool raiseFast = false;
-    // EN: every second: how long the USB was busy, and how many frames filled their budget.
-    // IT: ogni secondo: quanto e' stata occupata la USB, e quanti frame hanno riempito il loro budget.
+    // EN: every second: USB speed and busy time, and how many frames filled their budget.
+    // IT: ogni secondo: velocita' e occupazione della USB, e quanti frame hanno riempito il loro budget.
     if (now - m_winStartMs >= kBusyWindowMs) {
-        const double busy = m_winBusyMs / double(now - m_winStartMs);
-        const bool video = m_winFrames >= kBusyWindowFrames;
-        m_probeOk = video && busy < kProbeBusyBelow && 2 * m_winFull >= m_winFrames;
-        m_probeFast = busy < kProbeFastBusy;
-        // EN: Reclaim bandwidth more quickly when two video windows show demand and measured USB headroom.
-        // IT: Recupera banda piu' in fretta se due finestre video mostrano domanda e margine USB misurato.
-        if (m_probeOk && m_probeFast && m_winBusyMs >= kFastRaiseMinBusyMs &&
-            now - m_lastCongestionMs >= kFastRaiseQuietMs) {
-            if (m_fastRaiseWindows < kFastRaiseWindows) ++m_fastRaiseWindows;
-            raiseFast = m_fastRaiseWindows == kFastRaiseWindows;
-        } else {
-            m_fastRaiseWindows = 0;
-        }
-        // EN: USB speed may fall below the startup measurement. Only video write times contribute here.
-        // IT: La velocita' USB puo' scendere sotto la misura iniziale. Qui contano solo i tempi di scrittura del video.
-        if (video && busy >= kSaturatedBusy) {
-            usbCongestion(now, qMax(kCongestionCut, kTargetBusy / busy));
-            if (!m_capacityMeasured) m_capacityTop = qMin(m_capacityTop, m_capacity.load());
-        }
+        measureWindow(now, m_winBusyMs / double(now - m_winStartMs));
         m_winStartMs = now;
         m_winBusyMs = 0.0;
+        m_winBytes = 0.0;
         m_winFrames = 0;
+        m_winNew = 0;
         m_winFull = 0;
     }
-    if (now - m_lastCongestionMs >= m_probeWaitMs + kProbeForgetMs) m_probeWaitMs = kRaiseAfterMs;
 
     const double c = m_capacity.load();
     const qint64 dt = now - m_creditMs;
     m_creditMs = now;
     if (dt > 0) m_credit = qMin(kCreditCapBytes, m_credit + kCreditShare * c * double(dt));   // EN: KB/s = bytes/ms / IT: KB/s = byte/ms
-
-    // EN: A well-supported increase runs once per window. Otherwise use the gradual recovery.
-    // IT: Un aumento con margine misurato si applica una volta per finestra. Altrimenti la risalita e' graduale.
-    const qint64 step = qMin<qint64>(now - m_lastRaiseMs, 1000);
-    if (raiseFast && c < kMaxCapacityKBs) {
-        m_capacity.store(qMin(kMaxCapacityKBs, c * kFastRaiseFactor));
-    } else if (now - m_lastCongestionMs >= kRaiseAfterMs && c < m_capacityTop) {
-        if (step > 0) m_capacity.store(qMin(m_capacityTop, c * (1.0 + 0.05 * double(step) / 1000.0)));
-    } else if (c >= m_capacityTop && c < kMaxCapacityKBs && m_probeOk && now - m_lastCongestionMs >= m_probeWaitMs) {
-        // EN: above the test, see kMaxCapacityKBs. / IT: sopra la prova, vedi kMaxCapacityKBs.
-        const double rate = m_probeFast ? kProbeFastRate : kProbeRate;
-        if (step > 0) m_capacity.store(qMin(kMaxCapacityKBs, c * (1.0 + rate * double(step) / 1000.0)));
-    }
-    m_lastRaiseMs = now;
 }
 
-void DongleLink::usbCongestion(qint64 now, double cut)
+void DongleLink::measureWindow(qint64 now, double busy)
+{
+    // EN: see kRateToC. / IT: vedi kRateToC.
+    if (now - m_lastFailedRiseMs >= kProbeForgetMs) m_probeWaitMs = kProbeWaitMinMs;
+    if (m_winFrames < kBusyWindowFrames || m_winBusyMs < kMinWindowBusyMs) return;
+    const double rate = m_winBytes / m_winBusyMs;   // EN: KB/s = bytes/ms / IT: KB/s = byte/ms
+    const double c = m_capacity.load();
+    const double minC = qMin(kMinCapacityKBs, 0.5 * m_capacityTop);
+
+    if (busy >= kSaturatedBusy) {
+        QString why = QStringLiteral("USB %1 KB/s, busy %2%").arg(qRound(rate)).arg(qRound(busy * 100.0));
+        if (now - m_lastRiseMs <= kRiseCheckMs && rate >= kSameSpeed * m_beforeRise / kRateToC) {
+            m_probeWaitMs = qMin<qint64>(kProbeWaitMaxMs, 2 * m_probeWaitMs);
+            m_lastFailedRiseMs = now;
+            m_heldC = qMin(m_heldC, m_beforeRise);
+            why += QStringLiteral(", rise too high: next one above %1 KB/s in %2 s").arg(qRound(m_heldC)).arg(m_probeWaitMs / 1000);
+        }
+        m_probing = false;
+        m_lastCongestionMs = now;
+        m_satRate = rate;
+        m_satMs = now;
+        const double target = qMax(minC, kRateToC * rate);
+        if (target < c) setCapacity(target, why);
+        if (!m_capacityMeasured) m_capacityTop = qMin(m_capacityTop, m_capacity.load());
+        return;
+    }
+
+    const bool full = 2 * m_winFull >= m_winFrames;
+    // EN: a rise above m_heldC that held 2 s without saturation: the USB has more, the next one can come soon.
+    // IT: una salita sopra m_heldC che ha tenuto 2 s senza saturazione: la USB ha di piu', la prossima puo' arrivare presto.
+    if (m_probing && now - m_lastRiseMs > kRiseCheckMs) {
+        m_probing = false;
+        m_probeWaitMs = kProbeWaitMinMs;
+    }
+    if (full && !m_probing && (c >= m_heldC || now - m_heldMs > kHeldMemoryMs)) {   // EN: a probe counts once it held / IT: una prova conta quando ha tenuto
+        m_heldC = c;
+        m_heldMs = now;
+    }
+    if (busy >= kRiseBusyBelow || !full || m_winNew < kBusyWindowFrames || now - m_lastCongestionMs < kRiseQuietMs) return;
+    double target = qMin(kMaxCapacityKBs, qMin(kRateToC * rate, c * qMin(kMaxRiseStep, kTargetBusy / busy)));
+    // EN: above m_heldC: free while no rise failed lately; after a failed rise, one step of x1.2 every m_probeWaitMs.
+    // IT: sopra m_heldC: libera finche' nessuna salita e' fallita di recente; dopo una salita fallita, un passo di x1,2 ogni m_probeWaitMs.
+    if (target > m_heldC && m_probeWaitMs > kProbeWaitMinMs)
+        target = now - m_lastRiseMs < m_probeWaitMs ? qMax(c, m_heldC) : qMin(target, qMax(c, m_heldC) * kProbeStep);
+    // EN: see kSatMemoryMs. / IT: vedi kSatMemoryMs.
+    if (now - m_satMs < kSatMemoryMs && rate < kClearlyFaster * m_satRate)
+        target = qMin(target, qMax(c, kRateToC * m_satRate * kSatHeadroom));
+    if (target <= c * kMinRise) return;
+    m_probing = target > m_heldC;
+    m_beforeRise = c;
+    m_lastRiseMs = now;
+    setCapacity(target, QStringLiteral("USB %1 KB/s, busy %2%").arg(qRound(rate)).arg(qRound(busy * 100.0)));
+}
+
+void DongleLink::setCapacity(double kBs, const QString &reason)
+{
+    const double before = m_capacity.load();
+    m_capacity.store(kBs);
+    // EN: every decrease, and every rise of at least 5%, goes in the log (at most one per second, none while C holds).
+    // IT: ogni calo, e ogni salita di almeno il 5%, va nel registro (al massimo uno al secondo, nessuno mentre C resta fermo).
+    if (qRound(kBs) < qRound(before) || kBs >= 1.05 * before)
+        Log::info(QStringLiteral("%1: C %2 -> %3 KB/s (%4)").arg(m_location).arg(qRound(before)).arg(qRound(kBs)).arg(reason));
+}
+
+void DongleLink::usbCongestion(qint64 now, const QString &reason, double cut)
+{
+    const double before = m_capacity.load();
+    cutCapacity(now, cut);
+    // EN: every decrease of C goes in the log with its reason (at most about two every 500 ms, see kDecreaseEveryMs).
+    // IT: ogni calo di C va nel registro con il suo motivo (al massimo circa due ogni 500 ms, vedi kDecreaseEveryMs).
+    const double after = m_capacity.load();
+    if (qRound(after) < qRound(before))
+        Log::info(QStringLiteral("%1: C %2 -> %3 KB/s (%4)").arg(m_location).arg(qRound(before)).arg(qRound(after)).arg(reason));
+}
+
+void DongleLink::cutCapacity(qint64 now, double cut)
 {
     m_lastCongestionMs = now;
-    m_probeOk = false;
-    m_fastRaiseWindows = 0;
     // EN: Within 500 ms, apply only the difference if a slow write calls for a stronger cut than USB occupancy.
     // IT: Entro 500 ms applica solo la differenza se una scrittura lenta richiede un taglio maggiore dell'occupazione USB.
     if (now - m_lastDecreaseMs < kDecreaseEveryMs) {
@@ -410,8 +473,6 @@ void DongleLink::usbCongestion(qint64 now, double cut)
     }
     m_lastDecreaseMs = now;
     m_lastCut = cut;
-    // EN: hysteresis: a congestion above the test waits longer before the next try. / IT: isteresi: una congestione sopra la prova aspetta di piu' prima del prossimo tentativo.
-    if (m_capacity.load() > m_capacityTop) m_probeWaitMs = qMin<qint64>(kProbeWaitMaxMs, 2 * m_probeWaitMs);
     // EN: allow estimates below the startup measurement when USB slows down. / IT: consente stime sotto la misura iniziale quando la USB rallenta.
     m_capacity.store(qMax(qMin(kMinCapacityKBs, 0.5 * m_capacityTop), m_capacity.load() * cut));
 }
@@ -604,6 +665,7 @@ void DongleLink::finishBandwidthTest(double kBps)
         m_capacityMeasured = true;
         m_capacityTop = kBps;   // EN: also below 200: it is the measured ceiling / IT: anche sotto 200: e' il tetto misurato
         m_capacity.store(m_capacityTop);
+        m_heldC = m_capacityTop;
     }
     emit bandwidthMeasured(kBps);
 }
