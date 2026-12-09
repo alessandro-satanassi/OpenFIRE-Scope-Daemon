@@ -566,7 +566,7 @@
     </message>
     <message>
         <location line="+1"/>
-        <source>Estimated USB capacity: it goes down with congestion and up again after 5 s without</source>
+        <source>Estimated USB capacity. Radio queue drops affect the extra frame rate only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

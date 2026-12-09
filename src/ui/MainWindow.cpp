@@ -197,7 +197,7 @@ QWidget *MainWindow::buildStatusTab()
     m_players->horizontalHeaderItem(ColUdpInvalid)->setToolTip(tr("UDP packets dropped by the checks (format, player, length)"));
     m_players->horizontalHeaderItem(ColFpsOut)->setToolTip(tr("Frames sent to the dongle per second, resends included"));
     m_players->horizontalHeaderItem(ColEncode)->setToolTip(tr("Mean time to encode one frame on this PC"));
-    m_players->horizontalHeaderItem(ColCapacity)->setToolTip(tr("Estimated USB capacity: it goes down with congestion and up again after 5 s without"));
+    m_players->horizontalHeaderItem(ColCapacity)->setToolTip(tr("Estimated USB capacity. Radio queue drops affect the extra frame rate only."));
     QStringList rows;
     for (int i = 1; i <= Settings::Players; ++i) rows << QStringLiteral("P%1").arg(i);
     m_players->setVerticalHeaderLabels(rows);

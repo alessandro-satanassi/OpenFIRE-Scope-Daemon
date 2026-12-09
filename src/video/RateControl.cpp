@@ -23,14 +23,15 @@
 
 namespace {
 constexpr double MinFps = 30.0;
-constexpr double MaxFps = 60.0;
+constexpr double MaxFps = 36.0;
+constexpr double ProfileMaxFps = 60.0;   // EN: reference for the existing profile60Bytes setting / IT: riferimento per il parametro profile60Bytes
+constexpr double ScopeReserveMs = 4.0;  // EN: margin before increasing the rate / IT: margine prima di aumentare la frequenza
 constexpr double FpsSmoothing = 0.25;     // EN: weight of the new value in the moving average / IT: peso del valore nuovo nella media mobile
 constexpr double DefaultSlope = 0.02;     // EN: d ln(bytes) / dq before two points are known / IT: d ln(byte) / dq prima di avere due punti
 constexpr double MinSlope = 0.004, MaxSlope = 0.15;
 constexpr double TargetFill = 0.96;       // EN: aim a bit below the budget / IT: si mira poco sotto il budget
 constexpr double GoodFill = 0.92;         // EN: from here a frame that fits is good enough / IT: da qui un frame che sta nel budget va bene
-constexpr int CapDownEveryMs = 250;
-constexpr int CapUpEveryMs = 500;
+constexpr int CapUpEveryMs = 1000;
 constexpr double CpuHz = 240e6;           // EN: ESP32-C5 of the scope / IT: ESP32-C5 del mirino
 } // namespace
 
@@ -39,21 +40,20 @@ RateControl::RateControl(const EncoderConfig &config)
 {
 }
 
-double RateControl::chooseFps(double motion, int64_t nowMs)
+double RateControl::chooseFps(double motion)
 {
-    (void)nowMs;
     double raw = MinFps;
     if (m_cfg.motionHigh > m_cfg.motionLow)
         raw = MinFps + (MaxFps - MinFps) * (motion - m_cfg.motionLow) / (m_cfg.motionHigh - m_cfg.motionLow);
     raw = std::clamp(raw, MinFps, MaxFps);
     m_fpsSmooth = m_fpsSmooth < 0.0 ? raw : m_fpsSmooth + FpsSmoothing * (raw - m_fpsSmooth);
-    return std::clamp(std::min({ m_fpsSmooth, m_fpsCap, m_fpsCost }), MinFps, MaxFps);
+    return std::clamp(std::min(m_fpsSmooth, m_fpsCap), MinFps, MaxFps);
 }
 
 int RateControl::budget(double fps, double capacityKBs) const
 {
     fps = std::clamp(fps, MinFps, MaxFps);
-    const double profile = m_cfg.profile30 + (m_cfg.profile60 - m_cfg.profile30) * (fps - MinFps) / (MaxFps - MinFps);
+    const double profile = m_cfg.profile30 + (m_cfg.profile60 - m_cfg.profile30) * (fps - MinFps) / (ProfileMaxFps - MinFps);
     const double usb = 0.8 * capacityKBs * 1000.0 / fps;
     return int(std::min(profile, usb));
 }
@@ -171,18 +171,32 @@ ScopeEncodeResult *RateControl::encode(const ScopeEncoder &encoder, int budgetBy
     return kept;
 }
 
-void RateControl::frameDone(const ScopeEncodeResult &result, int64_t nowMs)
+void RateControl::resetCadence()
 {
-    // EN: first the quality goes down, then the frequency: the fps cap moves only when q stays at the edges.
-    // IT: prima cala la qualita', poi la frequenza: il tetto di fps si muove solo quando q resta agli estremi.
+    m_fpsSmooth = -1.0;
+    m_fpsCap = MinFps;
+    m_boostSinceMs = -1;
+}
+
+void RateControl::frameDone(const ScopeEncodeResult &result, double capacityKBs, int64_t nowMs)
+{
+    // EN: Raise the cap only after a full second with quality, USB bandwidth and scope time to spare.
+    // IT: Alza il tetto solo dopo un secondo con margine di qualita', banda USB e tempo sul mirino.
     const int q = result.averageQ();
-    if (q < m_cfg.qLow && m_fpsCap > MinFps && nowMs - m_capChangedMs >= CapDownEveryMs) {
-        m_fpsCap = std::max(MinFps, m_fpsCap - 5.0);
-        m_capChangedMs = nowMs;
-    } else if (q > m_cfg.qHigh && m_fpsCap < MaxFps && nowMs - m_capChangedMs >= CapUpEveryMs) {
-        m_fpsCap = std::min(MaxFps, m_fpsCap + 1.0);
-        m_capChangedMs = nowMs;
+    const double scopeFps = 1000.0 / (cycleMs(result.nonZero) + ScopeReserveMs);
+    const int frameBytes = result.bytes + HeaderBytes;
+    if (!result.ok || q < m_cfg.qLow || scopeFps < m_fpsCap || frameBytes > budget(m_fpsCap, capacityKBs)) {
+        m_fpsCap = MinFps;
+        m_boostSinceMs = -1;
+        return;
     }
-    // EN: cost model: a cycle longer than 1/f lowers f. / IT: modello di costo: un ciclo piu' lungo di 1/f abbassa f.
-    m_fpsCost = std::clamp(1000.0 / cycleMs(result.nonZero), MinFps, MaxFps);
+    const double next = m_fpsCap + 1.0;
+    if (next > MaxFps || q <= m_cfg.qHigh || scopeFps < next || frameBytes > budget(next, capacityKBs)) {
+        m_boostSinceMs = -1;
+    } else if (m_boostSinceMs < 0) {
+        m_boostSinceMs = nowMs;
+    } else if (nowMs - m_boostSinceMs >= CapUpEveryMs) {
+        m_fpsCap = next;
+        m_boostSinceMs = nowMs;
+    }
 }

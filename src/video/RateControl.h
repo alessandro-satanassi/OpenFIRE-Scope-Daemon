@@ -26,10 +26,10 @@
 // IT: Costanti dell'encoder, dalla sezione [encoder] dell'INI (stime, da tarare al banco).
 struct EncoderConfig {
     double motionLow = 1.5;        // m0: at or below -> 30 fps / m0: fino a qui -> 30 fps
-    double motionHigh = 10.0;      // m1: at or above -> 60 fps / m1: da qui in su -> 60 fps
+    double motionHigh = 10.0;      // m1: at or above -> adaptive cap / m1: da qui in su -> tetto adattivo
     int profile30 = 15000;         // EN: bytes per frame at 30 fps, headers included / IT: byte per frame a 30 fps, intestazioni comprese
     int profile60 = 8000;          // EN: bytes per frame at 60 fps / IT: byte per frame a 60 fps
-    int qLow = 30;                 // EN: mean q below this -> fps cap -5 / IT: q medio sotto questo -> tetto di fps -5
+    int qLow = 30;                 // EN: mean q below this -> 30 fps / IT: q medio sotto questo -> 30 fps
     int qHigh = 50;                // EN: mean q above this -> fps cap +1 / IT: q medio sopra questo -> tetto di fps +1
     double instrPerMcu = 11500.0;  // EN: cost model of the scope / IT: modello di costo del mirino
     double instrPerCoef = 100.0;
@@ -40,13 +40,13 @@ struct EncoderConfig {
 };
 
 // EN: Frequency, budget and q of the frames of one slot ("Frequenza, budget e capacita' USB" of the plan).
-//     f from the motion (30-60, moving average), limited by the fps cap (first the quality goes down, then
-//     the frequency) and by the cost model of the scope. Budget = min(profile, 0.8 * C / f), with the 180
+//     f starts at 30. Motion can raise it up to 36 if the scope, USB and quality have enough margin.
+//     Budget = min(profile, 0.8 * C / f), with the 180
 //     bytes of headers. q: starts from the q of the previous frame, logarithmic model between size and q, at
 //     most 3 tries and a 4th one with q reduced in proportion to the excess. Plain C++17.
 // IT: Frequenza, budget e q dei frame di uno slot ("Frequenza, budget e capacita' USB" del piano).
-//     f dal movimento (30-60, media mobile), limitata dal tetto di fps (prima cala la qualita', poi la
-//     frequenza) e dal modello di costo del mirino. Budget = min(profilo, 0,8 * C / f), con i 180 byte di
+//     f parte da 30. Il movimento puo' portarla fino a 36 se mirino, USB e qualita' hanno margine.
+//     Budget = min(profilo, 0,8 * C / f), con i 180 byte di
 //     intestazioni. q: parte dal q del frame precedente, modello logaritmico tra dimensione e q, al massimo
 //     3 prove e una quarta con q ridotto in proporzione all'eccesso. C++17 semplice.
 class RateControl
@@ -56,12 +56,13 @@ public:
 
     explicit RateControl(const EncoderConfig &config);
 
-    double chooseFps(double motion, int64_t nowMs);
+    void resetCadence();
+    double chooseFps(double motion);
     int budget(double fps, double capacityKBs) const;
     // EN: encodes the frame analysed last; a and b are the two work buffers, the result is one of them.
     // IT: codifica il frame analizzato per ultimo; a e b sono i due buffer di lavoro, il risultato e' uno dei due.
     ScopeEncodeResult *encode(const ScopeEncoder &encoder, int budgetBytes, ScopeEncodeResult *a, ScopeEncodeResult *b);
-    void frameDone(const ScopeEncodeResult &result, int64_t nowMs);
+    void frameDone(const ScopeEncodeResult &result, double capacityKBs, int64_t nowMs);
 
     double cycleMs(int nonZero) const;   // EN: decode and rotation time on the scope / IT: tempo di decodifica e rotazione sul mirino
     int lastTries() const { return m_tries; }
@@ -73,9 +74,8 @@ private:
     EncoderConfig m_cfg;
     int m_q = 75;
     double m_fpsSmooth = -1.0;
-    double m_fpsCap = 60.0;
-    double m_fpsCost = 60.0;
-    int64_t m_capChangedMs = -1000000;
+    double m_fpsCap = 30.0;
+    int64_t m_boostSinceMs = -1;
     int m_tries = 0;
 };
 

@@ -91,7 +91,9 @@ The settings are in an INI file:
  - Windows: `%APPDATA%\OpenFIRE\OpenFIRE-Scope-Daemon.ini`
  - Linux and macOS: `~/.config/OpenFIRE/OpenFIRE-Scope-Daemon.ini`
 
-The `[encoder]` section holds the constants of the encoder, written with their default value at the first start: `motionLow` and `motionHigh` (motion for 30 and 60 fps), `profile30Bytes` and `profile60Bytes` (bytes per frame), `qLow` and `qHigh` (mean q that lowers or raises the fps cap) and the cost model of the scope (`instrPerMcu`, `instrPerCoef`, `instrFixed`, `cpi`, `dmaWaitMs`, `maxCycleMs`). They are estimates to tune on the bench and apply from the next pairing. In `[threads]`, `serialPriority` (default `aboveNormal`), `udpPriority` and `encoderPriority` (default `normal`) can be `belowNormal`, `normal` or `aboveNormal`.
+The `[encoder]` section holds the constants of the encoder, written with their default value at the first start: `motionLow` and `motionHigh` (motion for 30 fps and the adaptive ceiling of 36 fps), `profile30Bytes` and `profile60Bytes` (reference budgets at 30 and 60 fps), `qLow` and `qHigh` (mean q that lowers or raises the fps cap) and the cost model of the scope (`instrPerMcu`, `instrPerCoef`, `instrFixed`, `cpi`, `dmaWaitMs`, `maxCycleMs`). They are estimates to tune on the bench and apply from the next pairing. In `[threads]`, `serialPriority` (default `aboveNormal`), `udpPriority` and `encoderPriority` (default `normal`) can be `belowNormal`, `normal` or `aboveNormal`.
+
+The daemon measures USB bandwidth at startup, even when the scope is already paired. It adjusts the video byte budget as the USB speed changes and raises it faster when consecutive samples show room for better quality. Radio queue drops temporarily keep the video at 30 fps and leave the USB estimate unchanged.
 
 ## Building
 Qt 6.4 or later (Core, Gui, Widgets, Network, SerialPort, LinguistTools), CMake 3.21 or later, a C++17 compiler.
@@ -199,7 +201,9 @@ Le impostazioni sono in un file INI:
  - Windows: `%APPDATA%\OpenFIRE\OpenFIRE-Scope-Daemon.ini`
  - Linux e macOS: `~/.config/OpenFIRE/OpenFIRE-Scope-Daemon.ini`
 
-La sezione `[encoder]` contiene le costanti dell'encoder, scritte con il valore predefinito al primo avvio: `motionLow` e `motionHigh` (movimento per 30 e 60 fps), `profile30Bytes` e `profile60Bytes` (byte per frame), `qLow` e `qHigh` (q medio che abbassa o alza il tetto di fps) e il modello di costo del mirino (`instrPerMcu`, `instrPerCoef`, `instrFixed`, `cpi`, `dmaWaitMs`, `maxCycleMs`). Sono stime da tarare al banco e valgono dal prossimo abbinamento. In `[threads]`, `serialPriority` (predefinito `aboveNormal`), `udpPriority` e `encoderPriority` (predefinito `normal`) possono essere `belowNormal`, `normal` o `aboveNormal`.
+La sezione `[encoder]` contiene le costanti dell'encoder, scritte con il valore predefinito al primo avvio: `motionLow` e `motionHigh` (movimento per 30 fps e per il tetto adattivo di 36 fps), `profile30Bytes` e `profile60Bytes` (budget di riferimento a 30 e 60 fps), `qLow` e `qHigh` (q medio che abbassa o alza il tetto di fps) e il modello di costo del mirino (`instrPerMcu`, `instrPerCoef`, `instrFixed`, `cpi`, `dmaWaitMs`, `maxCycleMs`). Sono stime da tarare al banco e valgono dal prossimo abbinamento. In `[threads]`, `serialPriority` (predefinito `aboveNormal`), `udpPriority` e `encoderPriority` (predefinito `normal`) possono essere `belowNormal`, `normal` o `aboveNormal`.
+
+Il demone misura la banda USB all'avvio, anche con il mirino già abbinato. Adegua il budget video alle variazioni della velocità USB e lo rialza più in fretta quando misure consecutive mostrano margine per aumentare la qualità. Gli scarti della coda radio riportano temporaneamente il video a 30 fps e lasciano invariata la stima USB.
 
 ## Compilazione
 Qt 6.4 o successivo (Core, Gui, Widgets, Network, SerialPort, LinguistTools), CMake 3.21 o successivo, un compilatore C++17.

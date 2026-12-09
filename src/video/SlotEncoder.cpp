@@ -118,6 +118,7 @@ void SlotEncoder::run()
             first = false;
             state = kind;
             stateEpoch = epoch;
+            rate.resetCadence();
             link->setSource(linkSource(state), generation, m_input->player());
         }
 
@@ -148,10 +149,13 @@ void SlotEncoder::run()
         // EN: the shared frame is only read. / IT: il frame condiviso si legge soltanto.
         const int64_t t0 = HiResTimer::nowUs();
         encoder.analyze(frame->rgb);
-        const double fps = rate.chooseFps(encoder.motion(), monotonicMs());
-        const int budget = rate.budget(fps, link->capacityKBs());
+        const bool radioAllowsBoost = link->radioAllowsBoost();
+        if (!radioAllowsBoost) rate.resetCadence();
+        const double fps = rate.chooseFps(encoder.motion());
+        const double capacityKBs = link->capacityKBs();
+        const int budget = rate.budget(fps, capacityKBs);
         const ScopeEncodeResult *r = rate.encode(encoder, budget, bufferA.get(), bufferB.get());
-        rate.frameDone(*r, monotonicMs());
+        if (radioAllowsBoost) rate.frameDone(*r, capacityKBs, monotonicMs());
         lastSeq = frame->seq;
         nextAt = t0 + int64_t(1e6 / fps);
 

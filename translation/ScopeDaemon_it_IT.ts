@@ -567,8 +567,8 @@
     </message>
     <message>
         <location line="+1"/>
-        <source>Estimated USB capacity: it goes down with congestion and up again after 5 s without</source>
-        <translation>Capacità USB stimata: scende con la congestione e risale dopo 5 s senza</translation>
+        <source>Estimated USB capacity. Radio queue drops affect the extra frame rate only.</source>
+        <translation>Capacità USB stimata. Gli scarti nella coda radio influiscono solo sulla frequenza oltre quella di base.</translation>
     </message>
     <message>
         <location line="+16"/>
