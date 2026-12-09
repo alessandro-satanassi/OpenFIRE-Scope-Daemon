@@ -243,6 +243,7 @@ void DongleManager::onOpened(quint64 linkId, int result, const QString &detail)
     if (r == NativeSerial::OpenResult::Ok) {
         e->state = State::Probing;
         e->detail.clear();
+        e->openError.clear();
         Log::info(tr("%1: opened, WHOAMI").arg(e->port));
         if (!detail.isEmpty()) Log::warn(tr("%1: RTS/DTR could not be turned off (%2)").arg(e->port, detail));
         emit changed();
@@ -261,7 +262,10 @@ void DongleManager::onOpened(quint64 linkId, int result, const QString &detail)
         e->state = State::AccessDenied;
         break;
     default:
-        Log::warn(tr("%1: cannot be opened (%2)").arg(e->port, detail));
+        // EN: warned once: the port is tried again every 5 s without filling the log.
+        // IT: avviso una volta sola: la porta si riprova ogni 5 s senza riempire il registro.
+        if (e->openError != detail) Log::warn(tr("%1: cannot be opened (%2)").arg(e->port, detail));
+        e->openError = detail;
         e->state = State::Lost;
         break;
     }
@@ -360,6 +364,15 @@ void DongleManager::onLost(quint64 linkId, const QString &reason)
 {
     Entry *e = findByLink(linkId);
     if (!e) return;
+    // EN: lost before any answer (e.g. a scope powered from the PC: same USB chip, it never answers WHOAMI):
+    //     it counts as no answer, so it is tried again after 5 s and 10 s and then discarded, not every second.
+    // IT: persa prima di qualsiasi risposta (per esempio un mirino alimentato dal PC: stesso chip USB, non risponde
+    //     mai a WHOAMI): vale come nessuna risposta, quindi si riprova dopo 5 s e 10 s e poi si scarta, non ogni secondo.
+    if (e->state == State::Probing) {
+        e->detail = reason;
+        onNoAnswer(linkId);
+        return;
+    }
     Log::warn(tr("%1: lost (%2)").arg(e->port, reason));
     releaseSlot(*e);
     closeLink(*e);

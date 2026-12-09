@@ -68,6 +68,7 @@ private:
         State state = State::Waiting;
         qint64 retryAt = 0;
         int noAnswerCount = 0;
+        QString openError;      // EN: last open error already in the log / IT: ultimo errore di apertura gia' nel registro
         QString detail;
         std::unique_ptr<DongleLink> link;
         quint64 linkId = 0;
