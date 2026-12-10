@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(OpenFIRE-Scope-Daemon
-        VERSION 0.1.0
+        VERSION 0.2.0
         DESCRIPTION "OpenFIRE scope daemon: video from the PC to the scope dongles"
         LANGUAGES CXX)
 
