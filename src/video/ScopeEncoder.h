@@ -99,7 +99,8 @@ private:
     int encodeSlice(int sy, int q, float lambda, uint8_t *out, int cap, int *nonZero) const;
     // EN: trellis of the 63 AC values of one block: non-zero values and positions in val/at, returns how many.
     // IT: trellis dei 63 valori AC di un blocco: valori non nulli e posizioni in val/at, ritorna quanti sono.
-    int trellisBlock(const float *c, const float *recip, const Huffman &h, float lambda, int *val, int *at) const;
+    int trellisBlock(const float *c, const float *recip, const float *step, const Huffman &h, float lambda, int *val,
+                     int *at) const;
 
     std::vector<int32_t> m_fillIndex;    // EN: pixel read for every pixel (outside -> edge) / IT: pixel letto per ogni pixel (esterno -> bordo)
     std::vector<float> m_y;              // 240 x 240, level shifted / con livello spostato

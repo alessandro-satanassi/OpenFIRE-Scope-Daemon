@@ -236,7 +236,7 @@ void Discovery::readTcp(QTcpSocket *client)
     //     spezzare una scrittura: se la fine e' solo l'inizio di una richiesta (es. "WHO"), resta nel socket finche'
     //     arriva il resto.
     QByteArray data = client->peek(client->bytesAvailable());
-    const int tail = data.lastIndexOf('\n') + 1;
+    const int tail = int(data.lastIndexOf('\n')) + 1;
     const QByteArray rest = data.mid(tail).trimmed();
     for (const char *request : { OF_CMD_WHOAMI, "RESUME", "SUSPEND", "CAPTURE;ON", "CAPTURE;OFF" }) {
         if (!rest.isEmpty() && rest.size() < int(qstrlen(request)) && QByteArray(request).startsWith(rest)) {

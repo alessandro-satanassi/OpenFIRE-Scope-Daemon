@@ -15,6 +15,7 @@ constexpr int kBootWhoamiEveryMs = 1000;   // EN: during BOOT the dongle does no
 constexpr int kTestContent = 1400;     // EN: 'T' + 1399 bytes / IT: 'T' + 1399 byte
 constexpr int kTestBatchPackets = 8; // EN: one USB write comparable to a video frame / IT: una scrittura USB simile a un fotogramma video
 constexpr int kTestDeadlineMs = 3000;
+constexpr qint64 kTestMinSpanMs = 700;   // EN: 2nd -> 4th OF_STAT, nominal 1000 ms / IT: 2° -> 4° OF_STAT, nominale 1000 ms
 constexpr int kIdleWaitMs = 250;
 constexpr int kReadBuffer = 8192;
 constexpr double kCreditShare = 0.8;       // EN: credit grows by 0.8 * C per second / IT: il credito cresce di 0,8 * C al secondo
@@ -564,7 +565,7 @@ int DongleLink::nextEventIn(qint64 now) const
     };
     // EN: as in run(): nothing to wait for while the source of the new player is awaited. / IT: come in run(): niente da attendere mentre si aspetta la sorgente del nuovo giocatore.
     if (m_paired && m_videoEnabled && !m_waitNewSource) {
-        if (m_source == Source::Paused) wait = qMin<qint64>(wait, qMax<qint64>(0, m_nextPauseMs - now));
+        if (m_source == Source::Paused) wait = int(qMin<qint64>(wait, qMax<qint64>(0, m_nextPauseMs - now)));
         if (m_source == Source::Live && m_txIndex >= m_tx.size()) {
             if (m_pending) wait = qMin(wait, creditIn(m_pending));
             else if (m_lastSent) wait = qMin(wait, qMax(int(qMax<qint64>(0, m_lastFrameStartMs + kResendAfterMs - now)), creditIn(m_lastSent)));
@@ -593,14 +594,19 @@ void DongleLink::handleContent(const uint8_t *content, int len, qint64 now)
         m_lastQfull = s.qfull;
         if (m_bwActive) {
             // EN: the 1st OF_STAT is discarded (maybe computed before the start); C from the 2nd to the 4th.
+            //     If the 4th arrives too close to the 2nd (USB jitter) the next one is used, and C stays in the
+            //     range of the controller.
             // IT: il 1° OF_STAT si scarta (forse calcolato prima dell'inizio); C dal 2° al 4°.
+            //     Se il 4° arriva troppo vicino al 2° (jitter USB) si usa il successivo, e C resta nei limiti
+            //     del controllo.
             ++m_bwStats;
             if (m_bwStats == 2) {
                 m_bwRx2 = s.rx;
                 m_bwT2 = now;
-            } else if (m_bwStats == 4 && now > m_bwT2) {
+            } else if (m_bwStats >= 4 && now - m_bwT2 >= kTestMinSpanMs) {
                 const double bytes = double(quint32(s.rx - m_bwRx2));
-                finishBandwidthTest(bytes / double(now - m_bwT2));   // EN: bytes/ms = kB/s / IT: byte/ms = kB/s
+                const double kBps = bytes / double(now - m_bwT2);   // EN: bytes/ms = kB/s / IT: byte/ms = kB/s
+                finishBandwidthTest(qBound(kMinCapacityKBs, kBps, kMaxCapacityKBs));
             }
         }
         emit stat(s.rx, s.tx, s.drop, s.qfull);

@@ -75,6 +75,9 @@ std::once_flag g_tablesOnce;
 void initCategory();
 bool g_coded[Strips][Mcus];
 float g_quantLum[100][64], g_quantChr[100][64];
+// EN: quantizer steps (1 / reciprocal), for the trellis: no division per coefficient.
+// IT: passi del quantizzatore (1 / reciproco), per il trellis: nessuna divisione per coefficiente.
+float g_stepLum[100][64], g_stepChr[100][64];
 void scaleTable(const uint8_t *base, int q, float *recipZigzag);
 float g_norm[64];   // EN: AAN output -> orthonormal DCT, zigzag order / IT: uscita AAN -> DCT ortonormale, ordine zigzag
 
@@ -97,6 +100,10 @@ void buildTables()
     for (int q = 1; q <= 100; ++q) {
         scaleTable(QLum, q, g_quantLum[q - 1]);
         scaleTable(QChr, q, g_quantChr[q - 1]);
+        for (int k = 0; k < 64; ++k) {
+            g_stepLum[q - 1][k] = 1.0f / g_quantLum[q - 1][k];
+            g_stepChr[q - 1][k] = 1.0f / g_quantChr[q - 1][k];
+        }
     }
 }
 
@@ -373,7 +380,7 @@ int ScopeEncoder::encodeSlice(int sy, int q, float lambda, uint8_t *out, int cap
         int n = 0;
         const int dc = quantize(c[0], recip[0]);
         if (trellis) {
-            n = trellisBlock(c, recip, h, lambda, val, at);
+            n = trellisBlock(c, recip, comp == 0 ? g_stepLum[q - 1] : g_stepChr[q - 1], h, lambda, val, at);
         } else {
             for (int k = 1; k < 64; ++k) {
                 const int v = quantize(c[k], recip[k]);
@@ -435,7 +442,8 @@ void ScopeEncoder::setTrellis(double alpha)
 // IT: DCT ortonormale: l'errore dei coefficienti e' l'errore dei pixel. Per ogni posizione AC i candidati sono 0, il
 //     valore arrotondato r e r - 1. cost[i] = miglior errore + lambda * bit fino alla posizione i con i ultimo valore
 //     non nullo; la serie di zeri prima costa i suoi codici ZRL e il codice serie/misura. Alla fine l'EOB.
-int ScopeEncoder::trellisBlock(const float *c, const float *recip, const Huffman &h, float lambda, int *val, int *at) const
+int ScopeEncoder::trellisBlock(const float *c, const float *recip, const float *step, const Huffman &h, float lambda, int *val,
+                               int *at) const
 {
     int cand[64][2];
     float candErr[64][2];
@@ -445,7 +453,7 @@ int ScopeEncoder::trellisBlock(const float *c, const float *recip, const Huffman
     zeroSum[1] = 0.0f;
     for (int k = 1; k < 64; ++k) {
         const float a = std::fabs(c[k]);
-        const float stepK = 1.0f / recip[k];
+        const float stepK = step[k];
         const int r = std::min(int(a * recip[k] + 0.5f), MaxCoef);
         candCount[k] = 0;
         for (int v = r; v >= 1 && v >= r - 1; --v) {

@@ -100,6 +100,9 @@ bool TcpReceiver::headerDone(qint64 now)
     // IT: solo cio' che serve per sapere la lunghezza; il ricevitore UDP controlla il resto di ogni fascia.
     const uint8_t *p = m_header;
     if (p[0] != 'O' || p[1] != 'F' || p[2] != OF_UDP_VERSION) return false;
+    // EN: wrong strip count or player: the client is closed at once, instead of receiving whole frames to discard.
+    // IT: numero di fasce o giocatore sbagliati: il client si chiude subito, invece di ricevere frame interi da scartare.
+    if (p[9] != OF_SCOPE_STRIPS || p[10] != m_slot->player()) return false;
     const int bpp = bytesPerPixel(p[3]);
     if (bpp == 0) return false;
     if (p[8] == OF_UDP_STRIP_PRESENCE) {

@@ -229,8 +229,8 @@ bool Settings::lightgunMapFromText(const QString &text, QVector<LightgunMapEntry
     const QStringList parts = text.split(QLatin1Char(';'), Qt::SkipEmptyParts);
     for (const QString &raw : parts) {
         const QString part = raw.trimmed();
-        const int colon = part.indexOf(QLatin1Char(':'));
-        const int equal = part.indexOf(QLatin1Char('='));
+        const int colon = int(part.indexOf(QLatin1Char(':')));
+        const int equal = int(part.indexOf(QLatin1Char('=')));
         if (colon <= 0 || equal <= colon) return false;
         bool okV = false, okP = false, okN = false;
         const uint vid = part.left(colon).toUInt(&okV, 16);

@@ -383,7 +383,7 @@ void MainWindow::refreshDevices()
     if (sameDevices(devices, m_shownDevices)) return;
     m_shownDevices = devices;
 
-    m_devices->setRowCount(devices.size());
+    m_devices->setRowCount(int(devices.size()));
     for (int row = 0; row < devices.size(); ++row) {
         const DeviceStatus &d = devices[row];
         QString state;

@@ -155,7 +155,7 @@ static inline bool inCircle(int x, int y, double r) {
 }
 
 void scopeDecInit() {
-  for (int i = 0; i < 1024; i++) { const int v = i - 384; CLAMP_TAB[i] = v < 0 ? 0 : v > 255 ? 255 : v; }
+  for (int i = 0; i < 1024; i++) { const int v = i - 384; CLAMP_TAB[i] = uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
   for (int i = 0; i < 1024; i++) {
     const int v = CLAMP_TAB[i];
     const uint16_t r = (uint16_t)((v >> 3) << 11), g = (uint16_t)((v >> 2) << 5), b = (uint16_t)(v >> 3);
@@ -373,7 +373,9 @@ SCOPE_INLINE void decodeBlock(ScopeBits *b, const ScopeHuff *hdc, const int32_t 
       const int rs = huffDecode(b, hac);
       const int r = rs >> 4;
       s = rs & 15;
-      if (s == 0) { if (r == 15) { k += 15; continue; } break; }   // ZRL / EOB
+      // EN: ZRL must be followed by a coefficient: past index 62 the slice is corrupted.
+      // IT: ZRL deve essere seguito da un coefficiente: oltre l'indice 62 la fascia e' rovinata.
+      if (s == 0) { if (r == 15) { k += 15; if (k > 62) { b->bad = 1; break; } continue; } break; }   // ZRL / EOB
       k += r;
       if (k > 63) { b->bad = 1; break; }
       brFill(b);
