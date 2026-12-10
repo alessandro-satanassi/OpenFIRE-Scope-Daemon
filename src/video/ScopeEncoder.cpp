@@ -545,8 +545,14 @@ void ScopeEncoder::encode(int q, ScopeEncodeResult *out) const
         int nz = 0;
         int len = encodeSlice(sy, sq, lambda, out->data[sy], OF_VIDEO_MAX_DATA, &nz);
         // EN: slice over 1,400 bytes: only its q goes down. / IT: fascia oltre 1.400 byte: si abbassa solo il suo q.
+        // EN: steps of 5% above q 80, so that a slice of a frame at q 98-100 lands near 95 and not at 85 (with
+        //     15% steps the bytes went down as q went up, and the rate control stayed at q 100 with every slice at 85);
+        //     15% below, as before, so a frame of noise costs no more tries.
+        // IT: passi del 5% sopra q 80, cosi' una fascia di un frame a q 98-100 arriva vicino a 95 e non a 85 (con
+        //     passi del 15% i byte scendevano salendo di q, e il controllo del flusso restava a q 100 con ogni fascia a 85);
+        //     15% sotto, come prima, cosi' un frame di rumore non costa piu' tentativi.
         while (len < 0 && sq > 1) {
-            sq = std::max(1, std::min(sq - 1, sq * 85 / 100));
+            sq = std::max(1, std::min(sq - 1, sq * (sq > 80 ? 95 : 85) / 100));
             len = encodeSlice(sy, sq, lambda, out->data[sy], OF_VIDEO_MAX_DATA, &nz);
         }
         if (len < 0) {
