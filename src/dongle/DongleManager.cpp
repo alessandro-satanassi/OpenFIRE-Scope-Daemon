@@ -14,6 +14,11 @@ constexpr int kScanEveryMs = 1000;
 constexpr int kNewPortWaitMs = 1000;    // EN: lets esptool open it first / IT: lascia che esptool la apra per primo
 constexpr int kBusyRetryMs = 5000;
 constexpr int kRescanTimeoutMs = 10000;
+// EN: OF_STAT comes every 500 ms: two of them read closer than this (USB or event queue delay) wait for the next one,
+//     otherwise a few drops divided by a few ms would show thousands per second.
+// IT: OF_STAT arriva ogni 500 ms: due letti piu' vicini di cosi' (ritardo USB o della coda eventi) aspettano il successivo,
+//     altrimenti pochi scarti divisi per pochi ms mostrerebbero migliaia al secondo.
+constexpr qint64 kStatMinSpanMs = 250;
 constexpr double kDefaultCapacityKBs = DongleLink::DefaultCapacityKBs;
 
 const int kChannels[OF_SCOPE_N_CHANNELS] = OF_SCOPE_CHANNELS;
@@ -335,7 +340,8 @@ void DongleManager::onStat(quint64 linkId, quint32, quint32, quint32 drop, quint
     if (!e) return;
     // EN: counters from power on: only differences between two messages. / IT: contatori dall'accensione: solo differenze tra due messaggi.
     const qint64 t = now();
-    if (e->haveStat && t > e->lastStatMs) {
+    if (e->haveStat && t - e->lastStatMs < kStatMinSpanMs) return;   // EN: counted in the next window / IT: contati nella finestra dopo
+    if (e->haveStat) {
         const double dt = double(t - e->lastStatMs) / 1000.0;
         e->dropPerSec = double(quint32(drop - e->lastDrop)) / dt;
         e->qfullPerSec = double(quint32(qfull - e->lastQfull)) / dt;
