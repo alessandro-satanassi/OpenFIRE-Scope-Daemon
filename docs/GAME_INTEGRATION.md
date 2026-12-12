@@ -109,7 +109,7 @@ The sizes include the 16-byte header. RGB888 or BGRX8888 give the best quality. 
 - Keep a separate frame counter for each player, and add 1 for every new image.
 - The daemon shows an image only when all of it has arrived. A strip of an older frame is ignored; a strip of a newer frame drops the incomplete one.
 - Choose a new random session at every game start. A new session, or 500 ms with no video, resets the counter check, so any frame number is accepted again.
-- A packet with a wrong magic, version, format, strips count, player or length is dropped. Over TCP a wrong magic, version or format also closes the connection (see TCP below).
+- A packet with a wrong magic, version, format, strips count, player or length is dropped. Over TCP a wrong magic, version, format, strips count or player also closes the connection (see TCP below).
 
 **Pause packet.** It is the 16-byte header alone, with strip = 0xFF, and the same format, player and session as the video. The frame number is not checked. Send it every 200 ms while the game is paused. The scope then keeps the last image instead of showing NO SIGNAL. The next image ends the pause.
 
@@ -141,7 +141,7 @@ Each datagram must have **exactly** the length in the format table. A longer or 
 
 - One connection per player at a time. A new connection to the same port replaces the old one.
 - A header with a wrong magic, version or format makes the daemon close the connection, because the stream can no longer be followed. Reconnect and start again from a header.
-- A header with a wrong `strips` or player is read to the end and then the image is dropped. The connection stays open.
+- A header with a wrong `strips` or player also makes the daemon close the connection at once, without reading the image. Check the values, reconnect and start again from a header.
 - If the daemon closes or the scope moves to another port (seen in the discovery reply), close and reconnect to the new `PORT`.
 - Commands such as `CAPTURE;ON` work over the TCP discovery port too: one command per line or per write.
 
@@ -393,7 +393,7 @@ Le dimensioni comprendono l'intestazione di 16 byte. RGB888 o BGRX8888 danno la 
 - Tieni un contatore di frame separato per ogni giocatore, e aggiungi 1 a ogni nuova immagine.
 - Il demone mostra un'immagine solo quando è arrivata tutta. Una fascia di un frame più vecchio si ignora; una fascia di un frame più nuovo fa scartare quello incompleto.
 - Scegli una nuova sessione casuale a ogni avvio del gioco. Una sessione nuova, o 500 ms senza video, azzerano il controllo del contatore, quindi si accetta di nuovo qualsiasi numero di frame.
-- Un pacchetto con magic, versione, formato, numero di fasce, giocatore o lunghezza sbagliati si scarta. In TCP magic, versione o formato sbagliati chiudono anche la connessione (vedi TCP sotto).
+- Un pacchetto con magic, versione, formato, numero di fasce, giocatore o lunghezza sbagliati si scarta. In TCP magic, versione, formato, numero di fasce o giocatore sbagliati chiudono anche la connessione (vedi TCP sotto).
 
 **Pacchetto di pausa.** È la sola intestazione di 16 byte, con strip = 0xFF, e lo stesso formato, giocatore e sessione del video. Il numero di frame non si controlla. Invialo ogni 200 ms mentre il gioco è in pausa. Il mirino allora tiene l'ultima immagine invece di mostrare NO SIGNAL. L'immagine successiva chiude la pausa.
 
@@ -425,7 +425,7 @@ Ogni datagramma deve avere **esattamente** la lunghezza della tabella dei format
 
 - Una connessione per giocatore alla volta. Una nuova connessione alla stessa porta sostituisce la vecchia.
 - Un'intestazione con magic, versione o formato sbagliati fa chiudere la connessione al demone, perché il flusso non si può più seguire. Riconnettiti e riparti da un'intestazione.
-- Un'intestazione con `strips` o giocatore sbagliati si legge fino in fondo e poi l'immagine si scarta. La connessione resta aperta.
+- Anche un'intestazione con `strips` o giocatore sbagliati fa chiudere subito la connessione al demone, senza leggere l'immagine. Controlla i valori, riconnettiti e riparti da un'intestazione.
 - Se il demone chiude o il mirino passa a un'altra porta (lo si vede nella risposta della discovery), chiudi e riconnettiti alla nuova `PORT`.
 - Anche i comandi come `CAPTURE;ON` funzionano sulla porta di discovery TCP: un comando per riga o per scrittura.
 

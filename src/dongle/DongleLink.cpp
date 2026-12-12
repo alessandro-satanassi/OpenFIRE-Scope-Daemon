@@ -389,9 +389,34 @@ void DongleLink::measureWindow(qint64 now, double busy)
 {
     // EN: see kRateToC. / IT: vedi kRateToC.
     if (now - m_lastFailedRiseMs >= kProbeForgetMs) m_probeWaitMs = kProbeWaitMinMs;
-    if (m_winFrames < kBusyWindowFrames || m_winBusyMs < kMinWindowBusyMs) return;
-    const double rate = m_winBytes / m_winBusyMs;   // EN: KB/s = bytes/ms / IT: KB/s = byte/ms
+    if (m_winFrames < kBusyWindowFrames) return;
     const double c = m_capacity.load();
+    // EN: writes too quick to measure R (the driver takes them in its buffer, or the USB is much faster than C): if the
+    //     frames fill their budget C may be too low (e.g. after a dip). Prudent rise: x1.2 at most once every
+    //     m_probeWaitMs, with the same limits as the measured rise; a rise too high ends in saturation and is cut as usual.
+    // IT: scritture troppo rapide per misurare R (il driver le prende nel suo buffer, o la USB e' molto piu' veloce di C): se
+    //     i frame riempiono il loro budget C puo' essere troppo basso (es. dopo un calo). Salita prudente: x1,2 al massimo
+    //     una volta ogni m_probeWaitMs, con gli stessi limiti della salita misurata; una salita eccessiva finisce in saturazione e si taglia come sempre.
+    if (m_winBusyMs < kMinWindowBusyMs) {
+        if (m_probing && now - m_lastRiseMs > kRiseCheckMs) {
+            m_probing = false;
+            m_probeWaitMs = kProbeWaitMinMs;
+        }
+        if (2 * m_winFull < m_winFrames || m_winNew < kBusyWindowFrames || now - m_lastCongestionMs < kRiseQuietMs
+            || now - m_lastRiseMs < m_probeWaitMs) return;
+        double target = qMin(kMaxCapacityKBs, c * kProbeStep);
+        // EN: R is at least m_winBytes / kMinWindowBusyMs: the limit of kSatMemoryMs only if that is not clearly faster.
+        // IT: R e' almeno m_winBytes / kMinWindowBusyMs: il limite di kSatMemoryMs solo se questo non e' chiaramente piu' veloce.
+        if (now - m_satMs < kSatMemoryMs && m_winBytes / kMinWindowBusyMs < kClearlyFaster * m_satRate)
+            target = qMin(target, qMax(c, kRateToC * m_satRate * kSatHeadroom));
+        if (target <= c * kMinRise) return;
+        m_probing = target > m_heldC;
+        m_beforeRise = c;
+        m_lastRiseMs = now;
+        setCapacity(target, QStringLiteral("USB not measured (%1 ms writing), full frames").arg(qRound(m_winBusyMs)));
+        return;
+    }
+    const double rate = m_winBytes / m_winBusyMs;   // EN: KB/s = bytes/ms / IT: KB/s = byte/ms
     const double minC = qMin(kMinCapacityKBs, 0.5 * m_capacityTop);
 
     if (busy >= kSaturatedBusy) {

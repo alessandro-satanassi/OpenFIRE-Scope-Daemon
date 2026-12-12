@@ -107,6 +107,10 @@ class TcpClient:
             if h[0:2] != b"OF" or h[2] != 1 or h[3] not in BPP:
                 self.slot.bad("TCP header not valid, connection closed")
                 return False
+            if h[9] != STRIPS or h[10] != self.slot.player:
+                self.slot.bad("TCP header with strips %d, player %d on the port of P%d, connection closed"
+                              % (h[9], h[10], self.slot.player))
+                return False
             if h[8] == 0xFF:
                 del self.buf[:16]
                 self.slot.handle(h)
