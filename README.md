@@ -32,7 +32,7 @@ The menu of the notification area icon and the screen capture settings (Windows)
  - macOS 12 or later (Apple Silicon and Intel).
 
 ## Quick start
-1. Plug one [Scope Dongle](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope_dongle/README.md) per scope into the computer. The [Scope](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope/README.md) and the Scope Dongle need firmware from the same OpenFIRE Firmware ESP32 release as the gun.
+1. Plug one [Scope Dongle](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope_dongle/README.md) per scope into the computer. The [Scope](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope/README.md) and the Scope Dongle need firmware from the same [OpenFIRE Firmware ESP32](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32) release as the gun.
 2. Download the file for your system from the [latest release](https://github.com/alessandro-satanassi/OpenFIRE-Scope-Daemon/releases/latest) and run it. Its icon appears in the notification area (the menu bar on macOS); on Linux see [serial port permissions](#linux-serial-port-permissions), on macOS see [first start](#macos-first-start).
 3. Switch on the gun with its scope: the scope pairs by itself with a free Scope Dongle.
 4. Start the game. If the game sends its video to the daemon, the scope shows it straight away. Otherwise, on Windows, tick **Screen capture on** in the menu of the icon (it is off at every start), or let the capture start by itself in **Settings > Screen capture**: the daemon then captures the screen around the aim point. Until there is video, the scope shows `NO SIGNAL`.
@@ -71,6 +71,10 @@ If a dongle shows "access denied", the window also shows a command to run once t
 
 ## macOS: first start
 The app is not signed. At the first start macOS blocks it: open System Settings > Privacy & Security (on macOS 12: System Preferences > Security & Privacy > General) and click "Open Anyway" next to the message about OpenFIRE Scope Daemon, then confirm. This is needed only once. Alternatively, in the Terminal: `xattr -dr com.apple.quarantine "/Applications/OpenFIRE-Scope-Daemon.app"`.
+
+## Related projects
+* **[OpenFIRE Firmware ESP32](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32)**: the firmware of the lightgun, the dongle, the pedal, the Scope and the Scope Dongle, with the guides to build them and the Web Flasher to install them.
+* **[OpenFIRE-Scope-3D](https://github.com/alessandro-satanassi/OpenFIRE-Scope-3D#-english)**: a ready-to-print 3D enclosure for the Scope, with a Picatinny rail mount.
 
 ## For game developers and bench tests
 This part is not needed to play: it is for game developers, tests on the bench and fine tuning.
@@ -153,7 +157,7 @@ Il menu dell'icona nell'area di notifica e le impostazioni della cattura dello s
  - macOS 12 o successivo (Apple Silicon e Intel).
 
 ## Avvio rapido
-1. Inserisci nel computer uno [Scope Dongle](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope_dongle/README.md#versione-italiana) per ogni mirino. Lo [Scope](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope/README.md#versione-italiana) e lo Scope Dongle richiedono il firmware della stessa release di OpenFIRE Firmware ESP32 della pistola.
+1. Inserisci nel computer uno [Scope Dongle](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope_dongle/README.md#versione-italiana) per ogni mirino. Lo [Scope](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32/blob/main/scope/README.md#versione-italiana) e lo Scope Dongle richiedono il firmware della stessa release di [OpenFIRE Firmware ESP32](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32#versione-italiana) della pistola.
 2. Scarica il file per il tuo sistema dall'[ultima release](https://github.com/alessandro-satanassi/OpenFIRE-Scope-Daemon/releases/latest) ed eseguilo. La sua icona compare nell'area di notifica (nella barra dei menu su macOS); su Linux vedi [permessi delle porte seriali](#linux-permessi-delle-porte-seriali), su macOS vedi [primo avvio](#macos-primo-avvio).
 3. Accendi la pistola con il suo mirino: il mirino si abbina da solo a uno Scope Dongle libero.
 4. Avvia il gioco. Se il gioco manda il suo video al demone, il mirino lo mostra subito. Altrimenti, su Windows, spunta **Cattura dello schermo attiva** nel menu dell'icona (è spenta a ogni avvio), oppure fai partire la cattura da sola in **Impostazioni > Cattura dello schermo**: il demone cattura allora lo schermo attorno al punto di mira. Finché non c'è video, il mirino mostra `NO SIGNAL`.
@@ -192,6 +196,10 @@ Se un dongle risulta "accesso negato", la finestra mostra anche un comando da es
 
 ## macOS: primo avvio
 L'app non è firmata. Al primo avvio macOS la blocca: aprire Impostazioni di Sistema > Privacy e sicurezza (su macOS 12: Preferenze di Sistema > Sicurezza e privacy > Generali) e fare clic su "Apri comunque" accanto al messaggio su OpenFIRE Scope Daemon, poi confermare. Serve una volta sola. In alternativa, nel Terminale: `xattr -dr com.apple.quarantine "/Applications/OpenFIRE-Scope-Daemon.app"`.
+
+## Progetti collegati
+* **[OpenFIRE Firmware ESP32](https://github.com/alessandro-satanassi/OpenFIRE-Firmware-ESP32#versione-italiana)**: il firmware di lightgun, dongle, pedale, Scope e Scope Dongle, con le guide per costruirli e il Web Flasher per installarli.
+* **[OpenFIRE-Scope-3D](https://github.com/alessandro-satanassi/OpenFIRE-Scope-3D#-italiano)**: una custodia per lo Scope pronta da stampare in 3D, con attacco per slitta Picatinny.
 
 ## Per sviluppatori di giochi e prove al banco
 Questa parte non serve per giocare: è per chi sviluppa giochi, per le prove al banco e per le regolazioni fini.

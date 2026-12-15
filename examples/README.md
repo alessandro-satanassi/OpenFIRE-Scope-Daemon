@@ -156,9 +156,9 @@ settings). The daemon answers to the address and port the request came from, wit
 `\n`:
 
 ```
-OF_SCOPE:P1;PORT=47811;FW=1.0;CH=36;SRC=UDP;FPS=42;Q=61;C=520;DROP=0;QFULL=0;CAP=0
-OF_SCOPE:P3;PORT=47813;FW=1.0;CH=149;SRC=NONE;FPS=0;Q=0;C=450;DROP=0;QFULL=0;CAP=0
-OF_SCOPE:UNPAIRED;FW=1.0;CH=44
+OF_SCOPE:P1;PORT=47811;FW=7.2.0;CH=36;SRC=UDP;FPS=42;Q=61;C=520;DROP=0;QFULL=0;CAP=0
+OF_SCOPE:P3;PORT=47813;FW=7.2.0;CH=40;SRC=NONE;FPS=0;Q=0;C=450;DROP=0;QFULL=0;CAP=0
+OF_SCOPE:UNPAIRED;FW=7.2.0;CH=44
 ```
 
 - `OF_SCOPE:Pn;PORT=x` : player n (1 to 4) has a paired scope; send its video to UDP port x. **Always use the port

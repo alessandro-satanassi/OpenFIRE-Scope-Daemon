@@ -54,9 +54,9 @@ There is one discovery port and one video port per player. UDP and TCP use the s
 **Reply.** One line per dongle, separated by `\n`, with no newline at the end:
 
 ```
-OF_SCOPE:P1;PORT=47811;FW=1.0;CH=36;SRC=UDP;FPS=42;Q=61;C=520;DROP=0;QFULL=0;CAP=0
-OF_SCOPE:P3;PORT=47813;FW=1.0;CH=149;SRC=NONE;FPS=0;Q=0;C=450;DROP=0;QFULL=0;CAP=0
-OF_SCOPE:UNPAIRED;FW=1.0;CH=44
+OF_SCOPE:P1;PORT=47811;FW=7.2.0;CH=36;SRC=UDP;FPS=42;Q=61;C=520;DROP=0;QFULL=0;CAP=0
+OF_SCOPE:P3;PORT=47813;FW=7.2.0;CH=40;SRC=NONE;FPS=0;Q=0;C=450;DROP=0;QFULL=0;CAP=0
+OF_SCOPE:UNPAIRED;FW=7.2.0;CH=44
 ```
 
 | Line starts with | Meaning | What the game does |
@@ -338,9 +338,9 @@ C'è una porta di discovery e una porta video per giocatore. UDP e TCP usano gli
 **Risposta.** Una riga per dongle, separate da `\n`, senza a capo finale:
 
 ```
-OF_SCOPE:P1;PORT=47811;FW=1.0;CH=36;SRC=UDP;FPS=42;Q=61;C=520;DROP=0;QFULL=0;CAP=0
-OF_SCOPE:P3;PORT=47813;FW=1.0;CH=149;SRC=NONE;FPS=0;Q=0;C=450;DROP=0;QFULL=0;CAP=0
-OF_SCOPE:UNPAIRED;FW=1.0;CH=44
+OF_SCOPE:P1;PORT=47811;FW=7.2.0;CH=36;SRC=UDP;FPS=42;Q=61;C=520;DROP=0;QFULL=0;CAP=0
+OF_SCOPE:P3;PORT=47813;FW=7.2.0;CH=40;SRC=NONE;FPS=0;Q=0;C=450;DROP=0;QFULL=0;CAP=0
+OF_SCOPE:UNPAIRED;FW=7.2.0;CH=44
 ```
 
 | La riga inizia con | Significato | Cosa fa il gioco |
